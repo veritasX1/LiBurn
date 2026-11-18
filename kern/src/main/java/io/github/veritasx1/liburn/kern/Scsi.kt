@@ -97,13 +97,43 @@ class BulkOnly(private val rohr: Rohr, private val lun: Int = 0) : Transport {
 
     @Synchronized
     override fun befehl(cdb: ByteArray, richtung: Richtung, laenge: Int, daten: ByteArray?, zeitMs: Int): ByteArray {
-        val r = roh(cdb, richtung, laenge, daten, zeitMs)
+        val r = roh(cdb, richtung, genau(cdb, richtung, laenge, zeitMs), daten, zeitMs)
         if (r.status == 1) {
             val s = senseHolen()
             if (cdb[0].toInt() != 0x00) Protokoll.melden("SCSI %s → %s".format(cdb.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }, s ?: "ohne Sense"))
             throw ScsiFehler(s, s?.klartext ?: "Das Laufwerk meldet einen Fehler (Befehl %02X).".format(cdb[0].toInt() and 0xFF))
         }
         return r.daten
+    }
+
+    /**
+     * Michelle 18.11. (Lenovo TB330FU, MediaTek xHCI): a drive that has less to give than asked stalls bulk-in (BOT allows
+     * it), and after CLEAR_FEATURE that host lost the status and every transfer after it (data toggle). So nothing is asked
+     * for that the drive cannot fill: commands with a length in their answer first fetch the header, then exactly the
+     * length the drive gave (as libaums does). The [cdb] is changed in place to that length.
+     */
+    private fun genau(cdb: ByteArray, richtung: Richtung, laenge: Int, zeitMs: Int): Int {
+        if (richtung != Richtung.LESEN) return laenge
+        val op = cdb[0].toInt() and 0xFF
+        // opcode → (header bytes, where the allocation length sits in the CDB, how the answer's length is told)
+        val (kopf, feld) = when (op) {
+            0x46 -> 8 to 7             // GET CONFIGURATION: data length (4 bytes) + 4
+            0x43, 0x51, 0x52, 0x5A, 0x4A -> 4 to 7   // READ TOC, DISC/TRACK INFORMATION, MODE SENSE(10), GET EVENT: 2 bytes + 2
+            0xAD -> 4 to 8             // READ DISC STRUCTURE
+            else -> return laenge
+        }
+        if (laenge <= kopf) return laenge
+        fun setzen(n: Int) { cdb[feld] = (n shr 8).toByte(); cdb[feld + 1] = n.toByte() }
+        setzen(kopf)
+        val k = runCatching { roh(cdb, richtung, kopf, null, zeitMs) }.getOrNull()
+        val d = k?.daten
+        val gesamt = if (k == null || k.status != 0 || d == null || d.size < 2) laenge
+            else if (op == 0x46) (if (d.size >= 4) ((d[0].toLong() and 0xFF shl 24) or (d[1].toLong() and 0xFF shl 16) or
+                (d[2].toLong() and 0xFF shl 8) or (d[3].toLong() and 0xFF)).toInt() + 4 else laenge)
+            else (((d[0].toInt() and 0xFF) shl 8) or (d[1].toInt() and 0xFF)) + 2
+        val n = gesamt.coerceIn(kopf, laenge)
+        setzen(n)
+        return n
     }
 
     private fun senseHolen(): Sense? = try {
@@ -142,6 +172,13 @@ class BulkOnly(private val rohr: Rohr, private val lun: Int = 0) : Transport {
                         rohr.haltLoesen(true)
                         break
                     }
+                    // Michelle 18.11.: a drive that skips the data phase sends its status right away – a 13-byte packet
+                    // „USBS“ with our tag is the CSW, not data
+                    if (pos == 0 && r == 13 && ByteBuffer.wrap(puffer, 0, 13).order(ByteOrder.LITTLE_ENDIAN).let { it.getInt(0) == SIGNATUR_CSW && it.getInt(4) == t }) {
+                        val status = puffer[12].toInt() and 0xFF
+                        if (status >= 2) { rohr.zuruecksetzen(); throw UsbFehler("Phasenfehler") }
+                        return Ergebnis(ByteArray(0), status)
+                    }
                     pos += r
                     if (r < bitte) break    // a short packet ends the data
                 }
@@ -169,6 +206,7 @@ class BulkOnly(private val rohr: Rohr, private val lun: Int = 0) : Transport {
             r = rohr.empfangen(csw, 0, 13, zeitMs)
         }
         if (r != 13) {
+            // reset recovery – with SET_INTERFACE, which sets both sides' data toggles back (see [genau])
             rohr.zuruecksetzen()
             throw UsbFehler("Keine Antwort vom Brenner")
         }

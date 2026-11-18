@@ -42,9 +42,12 @@ class AndroidRohr(
     override fun zuruecksetzen() {
         // Bulk-Only Mass Storage Reset (class request 0xFF to the interface), then both halts
         val r = verbindung.controlTransfer(0x21, 0xFF, 0, schnittstelle.id, null, 0, 2_000)
-        android.util.Log.i("LiBurn", "USB Bulk-Only-Reset: $r")
-        haltLoesen(true)
-        haltLoesen(false)
+        // Michelle 18.11.: CLEAR_FEATURE by hand resets only the drive's data toggle, not the host's (MediaTek xHCI) – the
+        // next transfers get lost. SET_INTERFACE resets endpoint halts and toggles on both sides; CLEAR_FEATURE only if
+        // the drive refuses it.
+        val s = verbindung.setInterface(schnittstelle)
+        android.util.Log.i("LiBurn", "USB Bulk-Only-Reset: $r, SET_INTERFACE: $s")
+        if (!s) { haltLoesen(true); haltLoesen(false) }
     }
 }
 
