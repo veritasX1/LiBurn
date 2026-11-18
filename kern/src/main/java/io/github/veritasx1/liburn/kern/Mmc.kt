@@ -230,7 +230,10 @@ class Mmc(private val t: Transport) {
 
     /** The inserted disc, or null when there is none (or the drive is not ready yet). */
     fun medium(): Medium? {
-        val s = bereit()
+        var s = bereit()
+        // Michelle 18.11. (tablet): after a reset the drive spins up – „becoming ready“ (2/04/01) is not „no disc“
+        val bis = System.currentTimeMillis() + 30_000
+        while (s != null && s.key == 2 && s.asc == 0x04 && s.ascq == 0x01 && System.currentTimeMillis() < bis) { Thread.sleep(500); s = bereit() }
         if (s != null) return null
         val k = konfiguration()
         val di = discInfo() ?: return Medium(k.aktuellesProfil, Zustand.ANDERS, false, 0, 0)
@@ -461,6 +464,10 @@ class Mmc(private val t: Transport) {
 
     /** READ TOC format 1: the start of the last complete session's first track (its volume descriptors are 16 later). */
     fun letzteSitzungStart(): Long? = runCatching {
+        // Michelle 18.11.: on a disc whose first session broke off there is no session to ask for – READ TOC format 1
+        // is refused there (on the tablet with a stall). Only asked when a closed session exists.
+        val di = discInfo()
+        if (di != null && di.zustand == Zustand.ANGEFANGEN && (if (di.letzteSitzung == 3) di.sitzungen else di.sitzungen - 1) < 1) return null
         val d = t.befehl(byteArrayOf(0x43, 0, 0x01, 0, 0, 0, 0, 0, 12, 0), Richtung.LESEN, 12)
         if (d.size >= 12) u32(d, 8) else null
     }.getOrNull()

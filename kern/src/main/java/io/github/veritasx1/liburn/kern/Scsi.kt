@@ -112,6 +112,8 @@ class BulkOnly(private val rohr: Rohr, private val lun: Int = 0) : Transport {
             // Michelle 18.11. (tablet): after a reset the drive first says „power on / reset occurred“ (6/29) or „medium
             // may have changed“ (6/28) – unit attention: the command was not carried out and is simply sent again
             if (s?.key == 6 && versuch++ < 4) { rohr.notiz("Unit Attention ${s} – Befehl wird wiederholt"); continue }
+            // „becoming ready“ (after a reset, a disc pulled in): wait, up to 30 s
+            if (s != null && s.key == 2 && s.asc == 0x04 && s.ascq == 0x01 && cdb[0].toInt() != 0x00 && versuch++ < 60) { Thread.sleep(500); continue }
             fehlerAus(cdb, s)
         }
     }
@@ -227,12 +229,14 @@ class BulkOnly(private val rohr: Rohr, private val lun: Int = 0) : Transport {
             r = rohr.empfangen(csw, 0, 13, 2_000)
         }
         if (r != 13 && gestallt) {
-            // Michelle 18.11. (tablet): after the stall the status never came – the host's toggle is off. Reset recovery
-            // (with SET_INTERFACE), and the stall without data was the drive's „check condition“: the caller asks for the
-            // sense (REQUEST SENSE), as BOT would have told with status 1.
+            // Michelle 18.11. (tablet): after CLEAR_FEATURE the status never came – the host's toggle is off. From now on
+            // halts are cleared with SET_INTERFACE; the status is read once more after it (no reset: that would make the
+            // drive spin up anew and answer 6/29). Only if it still does not come: reset recovery. A stall without data
+            // is the drive's „check condition“ – status 1, the caller asks for the sense.
             rohr.haltUnzuverlaessig()
-            rohr.zuruecksetzen()
-            return Ergebnis(gelesen, 1)
+            rohr.haltLoesen(true)
+            r = rohr.empfangen(csw, 0, 13, 2_000)
+            if (r != 13) { rohr.zuruecksetzen(); return Ergebnis(gelesen, 1) }
         }
         if (r != 13) {
             // reset recovery – with SET_INTERFACE, which sets both sides' data toggles back (see [genau])
