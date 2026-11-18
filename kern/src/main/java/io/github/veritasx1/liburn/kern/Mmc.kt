@@ -361,9 +361,26 @@ class Mmc(private val t: Transport) {
         }
     }
 
-    fun lesen(lba: Long, n: Int, zeitMs: Int = 30_000): ByteArray =
-        t.befehl(byteArrayOf(0x28, 0, (lba shr 24).toByte(), (lba shr 16).toByte(), (lba shr 8).toByte(), lba.toByte(), 0,
-            (n shr 8).toByte(), n.toByte(), 0), Richtung.LESEN, n * 2048, zeitMs = zeitMs)
+    /** READ(10) of [n] blocks. Michelle 18.11. (a rip 26 KB short at a cell change, without any error): a drive may hand
+     *  fewer bytes than asked with a good status – the missing blocks are asked for again until all are there. */
+    fun lesen(lba: Long, n: Int, zeitMs: Int = 30_000): ByteArray {
+        fun einmal(von: Long, k: Int) = t.befehl(byteArrayOf(0x28, 0, (von shr 24).toByte(), (von shr 16).toByte(), (von shr 8).toByte(),
+            von.toByte(), 0, (k shr 8).toByte(), k.toByte(), 0), Richtung.LESEN, k * 2048, zeitMs = zeitMs)
+        val erst = einmal(lba, n)
+        if (erst.size == n * 2048) return erst
+        val aus = java.io.ByteArrayOutputStream(n * 2048)
+        var ganz = erst.size / 2048
+        aus.write(erst, 0, ganz * 2048)
+        Protokoll.melden("READ(10) $lba×$n gab nur ${erst.size} Bytes – Rest wird nachgeholt")
+        var versuche = 0
+        while (ganz < n) {
+            val d = einmal(lba + ganz, n - ganz)
+            val k = d.size / 2048
+            if (k == 0) { if (++versuche > 3) throw UsbFehler("Das Laufwerk liefert Block ${lba + ganz} nicht"); continue }
+            aus.write(d, 0, k * 2048); ganz += k
+        }
+        return aus.toByteArray()
+    }
 
     /** Waits until the drive is ready again after an Immed command; [fortschritt] gets 0…1 or -1. */
     fun warten(fortschritt: (Float) -> Unit = {}, maxMs: Long = 30 * 60_000L) {

@@ -30,6 +30,8 @@ class FalschesLaufwerk : Rohr {
     var vollJede = 0
     /** audio blocks that cannot be read (scratches) */
     var kaputt = setOf<Long>()
+    /** READ(10) hands at most this many blocks, with a good status (like a drive with a small transfer limit) */
+    var hoechstensBloecke = Int.MAX_VALUE
     /** pop-up (2) like the slim VW-BN1, tray (1) */
     var ladeArt = 2
     /** ATIP: null = none (pressed CD), false = CD-R, true = CD-RW */
@@ -232,7 +234,7 @@ class FalschesLaufwerk : Rohr {
                 if ((0 until n).any { lba + it >= nwa && scheibe[lba + it] == null }) fehler(5, 0x21, 0)
                 else {
                     val out = java.io.ByteArrayOutputStream()
-                    for (i in 0 until n) out.write(scheibe[lba + i] ?: ByteArray(2048))
+                    for (i in 0 until minOf(n, hoechstensBloecke)) out.write(scheibe[lba + i] ?: ByteArray(2048))
                     antwort = out.toByteArray()
                 }
             }

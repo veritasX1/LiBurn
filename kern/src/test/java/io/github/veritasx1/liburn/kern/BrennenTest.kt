@@ -202,4 +202,17 @@ class Brennen2Test {
         assertEquals(listOf(1, 2), lw.geschlossen)
         assertFalse(b.offeneSpurSchliessen(mmc.medium()!!))          // only once
     }
+
+    @Test
+    fun `kurze Antwort beim Lesen wird nachgeholt`() {
+        // Michelle 18.11.: a rip lost 26 KB at a cell change without any error – the drive handed fewer blocks than asked
+        val lw = FalschesLaufwerk()
+        val mmc = Mmc(BulkOnly(lw))
+        val s = IsoBild(Ordner("", zeit, mutableListOf(datei("v.vob", 200_000, 3))), "X", datum = zeit, polster = 0)
+        val sha = Brennvorgang(mmc).brennen(mmc.medium()!!, Abbild(s.bloecke) { s.schreiben(it) }, 0, abschliessen = true)
+        lw.hoechstensBloecke = 13
+        val d = mmc.lesen(0, 32)
+        assertEquals(32 * 2048, d.size)
+        assertTrue(Brennvorgang(mmc).pruefen(0, s.bloecke, sha))
+    }
 }
