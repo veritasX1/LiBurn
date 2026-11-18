@@ -182,5 +182,7 @@
  "Spur schließen (Scheibe bleibt offen)": "Closing track (disc stays open)",
  "1 Objekt": "1 item",
  "{n} Objekte": "{n} items",
- "Offen · 1 Sitzung": "Open · 1 session"
+ "Offen · 1 Sitzung": "Open · 1 session",
+ "Die Übergabe von LiDio ließ sich nicht lesen.": "The handover from LiDio could not be read.",
+ "Stille": "Silence"
 }

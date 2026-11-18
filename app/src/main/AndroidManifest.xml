@@ -18,6 +18,11 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Card 0c2021e9 (B5): LiDio hands over an audio CD (playlist or cassette plan) – only when tapped -->
+            <intent-filter>
+                <action android:name="io.github.veritasx1.liburn.AUDIO_CD" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <!-- Card 3134a49e: „Teilen → LiBurn“ for photos, videos and files -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

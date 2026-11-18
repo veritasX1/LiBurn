@@ -71,8 +71,14 @@ class MainActivity : ComponentActivity() {
         geteilt(intent)
     }
 
-    /** Card 3134a49e: what was shared to LiBurn (one or several items). */
+    /** Card 3134a49e: what was shared to LiBurn (one or several items); card 0c2021e9: an audio CD from LiDio. */
     private fun geteilt(i: Intent) {
+        if (i.action == "io.github.veritasx1.liburn.AUDIO_CD") {
+            val clip = i.clipData
+            val uris = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } else emptyList()
+            modell.audioUebernehmen(i.getStringExtra(Intent.EXTRA_TEXT) ?: "", uris)
+            return
+        }
         val uris = when (i.action) {
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, android.net.Uri::class.java))
             Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(i, Intent.EXTRA_STREAM, android.net.Uri::class.java).orEmpty()

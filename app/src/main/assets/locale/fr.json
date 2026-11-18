@@ -182,5 +182,7 @@
  "Spur schließen (Scheibe bleibt offen)": "Fermeture de la piste (le disque reste ouvert)",
  "1 Objekt": "1 élément",
  "{n} Objekte": "{n} éléments",
- "Offen · 1 Sitzung": "Ouvert · 1 session"
+ "Offen · 1 Sitzung": "Ouvert · 1 session",
+ "Die Übergabe von LiDio ließ sich nicht lesen.": "Le transfert depuis LiDio n’a pas pu être lu.",
+ "Stille": "Silence"
 }

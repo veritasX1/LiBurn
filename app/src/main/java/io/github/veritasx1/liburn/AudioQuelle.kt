@@ -14,7 +14,9 @@ import io.github.veritasx1.liburn.kern.Resampler
 import java.nio.ByteOrder
 
 /** Card 8be6bcca: one track of the audio CD – from the file picker, its title and artist from the file's tags. */
-class AudioTitel(val uri: Uri, val datei: String, titel: String, interpret: String, val dauerMs: Long) {
+class AudioTitel(val uri: Uri, val datei: String, titel: String, interpret: String, val dauerMs: Long,
+                 /** a silent track (LiDio's cassette plan: the silence to the end of side A) */
+                 val stille: Boolean = false) {
     var titel by mutableStateOf(titel)
     var interpret by mutableStateOf(interpret)
 }

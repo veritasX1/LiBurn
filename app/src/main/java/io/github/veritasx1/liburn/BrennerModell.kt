@@ -265,6 +265,35 @@ class BrennerModell(private val context: Context) {
         }
     }
 
+    /**
+     * Card 0c2021e9 (B5): LiDio hands over an audio CD. The exchange format (JSON in EXTRA_TEXT, the files in the
+     * ClipData with read permission):
+     * {"liburn": 1, "album", "interpret", "pausen", "cdText", "titel": [{"titel", "interpret", "datei": index} |
+     *  {"titel", "stilleSekunden"}]}
+     */
+    fun audioUebernehmen(json: String, uris: List<Uri>) {
+        val o = runCatching { org.json.JSONObject(json) }.getOrNull() ?: run { meldung = tr("Die Übergabe von LiDio ließ sich nicht lesen."); return }
+        audio.titel.clear()
+        audio.album = o.optString("album"); audio.interpret = o.optString("interpret")
+        audio.pausen = o.optBoolean("pausen", true); audio.cdText = o.optBoolean("cdText", true)
+        seite = Seite.AUDIO
+        audio.liest++
+        leser.execute {
+            val liste = o.optJSONArray("titel") ?: org.json.JSONArray()
+            val neu = (0 until liste.length()).mapNotNull { i ->
+                val t = liste.getJSONObject(i)
+                if (t.has("stilleSekunden")) AudioTitel(Uri.EMPTY, "", t.optString("titel", tr("Stille")), "", (t.getDouble("stilleSekunden") * 1000).toLong(), stille = true)
+                else uris.getOrNull(t.optInt("datei", -1))?.let { u ->
+                    AudioDateien.lesen(context, u)?.also { a ->
+                        t.optString("titel").takeIf { it.isNotBlank() }?.let { a.titel = it }
+                        t.optString("interpret").takeIf { it.isNotBlank() }?.let { a.interpret = it }
+                    }
+                }
+            }
+            haupt.post { audio.titel += neu; audio.liest-- }
+        }
+    }
+
     /** Two passes over the files: first count every track's exact length (the cue sheet needs it) and – if wanted – its
      *  loudness; then decode again and burn. Nothing is stored on the phone in between. */
     fun audioBrennen() {
@@ -288,14 +317,16 @@ class BrennerModell(private val context: Context) {
                         hinweis = tr("Titel {n} von {gesamt} einlesen", "n" to (i + 1), "gesamt" to titel.size)) }
                     var proben = 0L
                     val pegel = Pegel()
-                    Dekoder.dekodieren(context, t.uri, { abbruch.get() }) { s -> proben += s.size / 2; if (angleichen) pegel.messen(s) }
+                    if (t.stille) proben = t.dauerMs * 44_100 / 1000
+                    else Dekoder.dekodieren(context, t.uri, { abbruch.get() }) { s -> proben += s.size / 2; if (angleichen) pegel.messen(s) }
                     spuren += AudioSpur(t.titel, t.interpret, (proben + 587) / 588, if (i == 0) 150 else pause)
                     gains += if (angleichen) Pegel.verstaerkung(pegel) else 1.0
                 }
                 haupt.post { vorgang = vorgang?.copy(hinweis = null) }
                 val ab = AudioBrennvorgang(b.mmc, beobachter(), abbruch)
                 ab.brennen(m, spuren, text, { i, senke ->
-                    Dekoder.dekodieren(context, titel[i].uri, { abbruch.get() }) { s -> Pegel.anwenden(s, gains[i]); senke(Dekoder.bytes(s)) }
+                    // a silent track: nothing to hand out – the burner fills the track's length with silence
+                    if (!titel[i].stille) Dekoder.dekodieren(context, titel[i].uri, { abbruch.get() }) { s -> Pegel.anwenden(s, gains[i]); senke(Dekoder.bytes(s)) }
                 }, opt.tempoKBs)
                 if (text != null && opt.pruefen) ab.cdTextPruefen(text) else null
             }
@@ -314,7 +345,7 @@ class BrennerModell(private val context: Context) {
     fun mp3CdBrennen() {
         val titel = audio.titel.toList()
         val o = Ordner("", System.currentTimeMillis())
-        titel.forEachIndexed { i, t ->
+        titel.filterNot { it.stille }.forEachIndexed { i, t ->
             val w = Quellen.datei(context, t.uri) ?: return@forEachIndexed
             val endung = t.datei.substringAfterLast('.', "mp3")
             val name = "%02d %s%s.%s".format(i + 1, t.titel, t.interpret.takeIf { it.isNotBlank() }?.let { " – $it" } ?: "", endung).replace('/', '_')
