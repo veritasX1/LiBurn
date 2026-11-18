@@ -137,7 +137,7 @@ private fun EintragZeile(name: String, wert: String, ordner: Boolean, entfernen:
         Box(Modifier.weight(1f)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    BasicText((if (ordner) "▸ " else "") + name, style = style(17f, 400, p.label), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                    BasicText((if (ordner) "▸ " else "") + name, style = style(17f, 400, p.label), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BasicText(wert, style = style(13f, 400, p.secondary, tabular = true))
                 }
                 // remove: a grey ⊖ like iOS lists
