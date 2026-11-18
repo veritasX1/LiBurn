@@ -1010,7 +1010,7 @@ class BrennerModell(private val context: Context) {
     // ---------- Olaf 18.11.: „dass ich die sachen ggf. sichern kann oder auch selber neu brennen kann“ ----------
 
     /** What is on the disc, for saving or copying: an audio CD (tracks, CD-Text) or data (blocks, name). */
-    private class Inhalt(val audio: Boolean, val bloecke: Long, val name: String, val cue: Sichern.Cue?)
+    private class Inhalt(val audio: Boolean, val bloecke: Long, val name: String, val cue: Sichern.Cue?, val auslauf: Long = 0)
 
     private fun inhaltLesen(b: Brenner): Inhalt {
         val m = b.mmc.medium() ?: throw IllegalStateException(tr("Keine CD oder DVD eingelegt"))
@@ -1027,10 +1027,15 @@ class BrennerModell(private val context: Context) {
                 toc.spuren.filter { it.audio }.map { Triple(it.start, titel[it.nummer].orEmpty().trim(), wer[it.nummer].orEmpty().trim()) })
             return Inhalt(true, toc.ende, cue.album.ifBlank { tr("Audio-CD") }, cue)
         }
-        val bloecke = b.mmc.kapazitaet()
-        if (bloecke <= 0) throw IllegalStateException(tr("Die Disk ist leer."))
+        val kap = b.mmc.kapazitaet()
+        if (kap <= 0) throw IllegalStateException(tr("Die Disk ist leer."))
+        // only the ISO volume, without run-out and padding (Michelle 18.11.); without ISO (UDF only) everything, and on a CD
+        // the 2 run-out blocks at the end are not reported as unreadable
+        val starts = runCatching { b.mmc.inhaltsverzeichnis().spuren.filter { !it.audio }.map { it.start } }.getOrNull().orEmpty() + 0L
+        val volumen = io.github.veritasx1.liburn.kern.Volumen.groesse({ b.mmc.lesen(it, 1) }, starts, kap)
         val name = runCatching { Brennvorgang(b.mmc).volumenName(0) }.getOrNull()?.trim()?.ifBlank { null } ?: heute()
-        return Inhalt(false, bloecke, name, null)
+        return Inhalt(false, volumen ?: kap, name, null,
+            if (volumen == null && m.istCd) io.github.veritasx1.liburn.kern.Volumen.CD_AUSLAUF else 0)
     }
 
     private fun dateiName(s: String) = s.replace(Regex("""[\\/:*?"<>|]+"""), "_").trim().take(60).ifBlank { "Disk" }
@@ -1071,7 +1076,7 @@ class BrennerModell(private val context: Context) {
                 val basis = dateiName(inh.name)
                 val ziel = anlegen(if (inh.audio) "$basis.bin" else "$basis.iso", if (inh.audio) "application/octet-stream" else "application/x-iso9660-image")
                 (cr.openOutputStream(ziel, "w") ?: throw java.io.IOException(tr("Die Datei lässt sich nicht anlegen."))).buffered(1 shl 20).use { aus ->
-                    fehler = if (inh.audio) Sichern.audio(b.mmc, inh.bloecke, aus, abbruch, melder()) else Sichern.daten(b.mmc, inh.bloecke, aus, abbruch, melder())
+                    fehler = if (inh.audio) Sichern.audio(b.mmc, inh.bloecke, aus, abbruch, melder()) else Sichern.daten(b.mmc, inh.bloecke, aus, abbruch, melder(), inh.auslauf)
                 }
                 inh.cue?.let { c ->
                     val cue = anlegen("$basis.cue", "application/octet-stream")
@@ -1117,7 +1122,7 @@ class BrennerModell(private val context: Context) {
                 val datei = File(ordner, "abbild.bin")
                 val sha = java.security.MessageDigest.getInstance("SHA-256")
                 val fehler = java.security.DigestOutputStream(datei.outputStream(), sha).buffered(1 shl 20).use { aus ->
-                    if (inh.audio) Sichern.audio(b.mmc, inh.bloecke, aus, abbruch, melder()) else Sichern.daten(b.mmc, inh.bloecke, aus, abbruch, melder())
+                    if (inh.audio) Sichern.audio(b.mmc, inh.bloecke, aus, abbruch, melder()) else Sichern.daten(b.mmc, inh.bloecke, aus, abbruch, melder(), inh.auslauf)
                 }
                 kopie = Kopie(datei, inh.audio, inh.bloecke, inh.name, inh.cue, if (inh.audio) null else sha.digest())
                 if (fehler > 0) haupt.post { meldung = tr("Beim Lesen der Vorlage:") + luecken(fehler, inh.audio) }

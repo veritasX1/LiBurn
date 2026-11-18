@@ -15,11 +15,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object Sichern {
     /** Sectors 0 … [bloecke] of a data disc into [aus]; returns the sectors that could not be read (zeros instead). */
-    fun daten(mmc: Mmc, bloecke: Long, aus: OutputStream, abbruch: AtomicBoolean, fortschritt: (Long, Long) -> Unit): Long {
+    fun daten(mmc: Mmc, bloecke: Long, aus: OutputStream, abbruch: AtomicBoolean, fortschritt: (Long, Long) -> Unit,
+              auslauf: Long = 0): Long {
         var fehler = 0L
-        // zeros for what is unreadable: every file keeps its place in the image
-        io.github.veritasx1.liburn.kern.Retter(mmc, abbruch).lesen(0, bloecke, { aus.write(it) }, { _, n ->
-            fehler += n
+        // zeros for what is unreadable: every file keeps its place in the image; the CD run-out is never readable
+        io.github.veritasx1.liburn.kern.Retter(mmc, abbruch).lesen(0, bloecke, { aus.write(it) }, { ab, n ->
+            fehler += io.github.veritasx1.liburn.kern.Volumen.zaehlen(ab, n, bloecke, auslauf)
             repeat(n.toInt()) { aus.write(NULL) }
         }) { fortschritt(it, bloecke) }
         return fehler
