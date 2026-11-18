@@ -28,6 +28,7 @@ import io.github.veritasx1.liburn.kern.CdText
 import io.github.veritasx1.liburn.kern.Pegel
 import io.github.veritasx1.liburn.kern.Phase
 import io.github.veritasx1.liburn.kern.Zustand
+import io.github.veritasx1.liburn.ui.groesse
 import io.github.veritasx1.liburn.kern.Faehigkeiten
 import io.github.veritasx1.liburn.kern.Laufwerk
 import io.github.veritasx1.liburn.kern.Medium
@@ -71,6 +72,8 @@ data class Vorgang(
     val geholt: List<Uri> = emptyList(),
     /** the page's heading while it runs (Michelle 18.11.: fetching from a DVD said „Brennen“) */
     val kopf: String? = null,
+    /** a disc copy: its image is still on the phone – „Noch eine Kopie brennen“ */
+    val nochmal: Boolean = false,
 )
 
 /** Burn options (B2 point 3): speed (null = fastest), close the disc, check afterwards. */
@@ -740,6 +743,253 @@ class BrennerModell(private val context: Context) {
     fun vorgangFertig() {
         vorgang = null
         seite = Seite.START
+        kopieWeg()
+    }
+
+    // ---------- Olaf 18.11.: „dass ich die sachen ggf. sichern kann oder auch selber neu brennen kann“ ----------
+
+    /** What is on the disc, for saving or copying: an audio CD (tracks, CD-Text) or data (blocks, name). */
+    private class Inhalt(val audio: Boolean, val bloecke: Long, val name: String, val cue: Sichern.Cue?)
+
+    private fun inhaltLesen(b: Brenner): Inhalt {
+        val m = b.mmc.medium() ?: throw IllegalStateException(tr("Keine CD oder DVD eingelegt"))
+        if (m.zustand == Zustand.LEER) throw IllegalStateException(tr("Die Scheibe ist leer."))
+        // protected discs (CSS) are not read – § 95a UrhG, no exception for a private copy
+        if (!m.istCd && (b.mmc.kopierschutz() ?: 0) != 0)
+            throw IllegalStateException(tr("Diese Scheibe ist kopiergeschützt. LiBurn sichert und kopiert nur Scheiben ohne Kopierschutz."))
+        if (m.audioSpuren > 0 && m.datenSpuren > 0) throw IllegalStateException(tr("CDs mit Musik und Daten zusammen kann LiBurn noch nicht sichern."))
+        if (m.istAudioCd) {
+            val toc = b.mmc.inhaltsverzeichnis()
+            val ct = b.mmc.cdTextLesen()
+            val titel = ct?.get(0x80).orEmpty(); val wer = ct?.get(0x81).orEmpty()
+            val cue = Sichern.Cue(titel[0].orEmpty().trim(), wer[0].orEmpty().trim(),
+                toc.spuren.filter { it.audio }.map { Triple(it.start, titel[it.nummer].orEmpty().trim(), wer[it.nummer].orEmpty().trim()) })
+            return Inhalt(true, toc.ende, cue.album.ifBlank { tr("Audio-CD") }, cue)
+        }
+        val bloecke = b.mmc.kapazitaet()
+        if (bloecke <= 0) throw IllegalStateException(tr("Die Scheibe ist leer."))
+        val name = runCatching { Brennvorgang(b.mmc).volumenName(0) }.getOrNull()?.trim()?.ifBlank { null } ?: heute()
+        return Inhalt(false, bloecke, name, null)
+    }
+
+    private fun dateiName(s: String) = s.replace(Regex("""[\\/:*?"<>|]+"""), "_").trim().take(60).ifBlank { "Scheibe" }
+
+    /** Progress into the page and the notification – at most every half percent. */
+    private fun melder(): (Long, Long) -> Unit {
+        var zuletzt = -1L
+        return { f, g ->
+            val stufe = if (g > 0) f * 200 / g else 0
+            if (stufe != zuletzt) {
+                zuletzt = stufe
+                haupt.post { vorgang = vorgang?.copy(fertig = f, gesamt = g) }
+                BrennDienst.melden(context, vorgang?.titel ?: "", if (g > 0) f.toDouble() / g else 0.0)
+            }
+        }
+    }
+
+    private fun luecken(fehler: Long, audio: Boolean) = if (fehler == 0L) "" else " " +
+        (if (audio) tr("{n} Blöcke ließen sich nicht lesen (dort Stille).", "n" to fehler) else tr("{n} Blöcke ließen sich nicht lesen (dort Nullen).", "n" to fehler))
+
+    /** The whole disc as a file into the chosen folder: ISO (data, video, AVCHD) or BIN + CUE with CD-Text (audio CD). */
+    fun scheibeSichern(baum: Uri) {
+        val b = brenner ?: return
+        abbruch.set(false)
+        vorgang = Vorgang(tr("Scheibe sichern"), brennt = false, kopf = tr("Sichern"))
+        seite = Seite.VORGANG
+        BrennDienst.starten(context, vorgang!!.titel)
+        faden.execute {
+            val angelegt = mutableListOf<Uri>()
+            var fehler = 0L; var name = ""; var audio = false
+            val e = runCatching {
+                val inh = inhaltLesen(b); name = inh.name; audio = inh.audio
+                haupt.post { vorgang = vorgang?.copy(titel = tr("„{name}“ sichern", "name" to inh.name), phase = Phase.BRENNEN, gesamt = inh.bloecke) }
+                val cr = context.contentResolver
+                val ordner = android.provider.DocumentsContract.buildDocumentUriUsingTree(baum, android.provider.DocumentsContract.getTreeDocumentId(baum))
+                fun anlegen(n: String, mime: String) = (android.provider.DocumentsContract.createDocument(cr, ordner, mime, n)
+                    ?: throw java.io.IOException(tr("Die Datei lässt sich nicht anlegen."))).also { angelegt += it }
+                val basis = dateiName(inh.name)
+                val ziel = anlegen(if (inh.audio) "$basis.bin" else "$basis.iso", if (inh.audio) "application/octet-stream" else "application/x-iso9660-image")
+                (cr.openOutputStream(ziel, "w") ?: throw java.io.IOException(tr("Die Datei lässt sich nicht anlegen."))).buffered(1 shl 20).use { aus ->
+                    fehler = if (inh.audio) Sichern.audio(b.mmc, inh.bloecke, aus, abbruch, melder()) else Sichern.daten(b.mmc, inh.bloecke, aus, abbruch, melder())
+                }
+                inh.cue?.let { c ->
+                    val cue = anlegen("$basis.cue", "application/octet-stream")
+                    cr.openOutputStream(cue, "w")?.use { it.write(Sichern.cue("$basis.bin", c.album, c.interpret, c.spuren).toByteArray()) }
+                }
+            }.exceptionOrNull()
+            if (e != null) angelegt.forEach { runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, it) } }
+            if (e != null) android.util.Log.w("LiBurn", "Scheibe sichern", e)
+            haupt.post {
+                BrennDienst.beenden(context)
+                vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = e == null, hinweis = null, ergebnis = when {
+                    e == null -> (if (audio) tr("„{name}“ ist als BIN und CUE (mit CD-Text) gesichert.", "name" to name)
+                                  else tr("„{name}“ ist als ISO-Datei gesichert.", "name" to name)) + luecken(fehler, audio)
+                    e is Abgebrochen -> tr("Abgebrochen.")
+                    else -> tr("Sichern ging nicht: {grund}", "grund" to tr(e.message ?: e.toString()))
+                })
+            }
+        }
+    }
+
+    /** A copy with the one drive: the disc into the phone, then a blank in, burn, check. */
+    private class Kopie(val datei: File, val audio: Boolean, val bloecke: Long, val name: String, val cue: Sichern.Cue?, val sha: ByteArray?)
+    private var kopie: Kopie? = null
+
+    private fun kopieWeg() { kopie?.datei?.delete(); kopie = null }
+
+    fun scheibeKopieren() {
+        val b = brenner ?: return
+        kopieWeg()
+        abbruch.set(false)
+        vorgang = Vorgang(tr("Scheibe kopieren"), kopf = tr("Kopieren"))
+        seite = Seite.VORGANG
+        BrennDienst.starten(context, vorgang!!.titel)
+        faden.execute {
+            val e = runCatching {
+                val inh = inhaltLesen(b)
+                val ordner = File(context.getExternalFilesDir(null) ?: context.filesDir, "kopie").apply { mkdirs() }
+                val bytes = inh.bloecke * (if (inh.audio) 2352 else 2048)
+                if (android.os.StatFs(ordner.path).availableBytes < bytes + (200L shl 20))
+                    throw IllegalStateException(tr("Auf dem Handy ist zu wenig Platz: {n} nötig.", "n" to groesse(bytes)))
+                haupt.post { vorgang = vorgang?.copy(titel = tr("„{name}“ kopieren", "name" to inh.name), phase = Phase.VORBEREITEN,
+                    hinweis = tr("Die Scheibe wird ins Handy gelesen …"), gesamt = inh.bloecke) }
+                val datei = File(ordner, "abbild.bin")
+                val sha = java.security.MessageDigest.getInstance("SHA-256")
+                val fehler = java.security.DigestOutputStream(datei.outputStream(), sha).buffered(1 shl 20).use { aus ->
+                    if (inh.audio) Sichern.audio(b.mmc, inh.bloecke, aus, abbruch, melder()) else Sichern.daten(b.mmc, inh.bloecke, aus, abbruch, melder())
+                }
+                kopie = Kopie(datei, inh.audio, inh.bloecke, inh.name, inh.cue, if (inh.audio) null else sha.digest())
+                if (fehler > 0) haupt.post { meldung = tr("Beim Lesen der Vorlage:") + luecken(fehler, inh.audio) }
+                runCatching { b.mmc.auswerfen() }
+            }.exceptionOrNull()
+            if (e != null) {
+                kopieWeg()
+                haupt.post {
+                    BrennDienst.beenden(context)
+                    vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = false, hinweis = null, brennt = false,
+                        ergebnis = if (e is Abgebrochen) tr("Abgebrochen.") else tr("Kopieren ging nicht: {grund}", "grund" to tr(e.message ?: e.toString())))
+                }
+            } else kopieBrennen(b)
+        }
+    }
+
+    /** After a good copy: the same image onto one more blank. */
+    fun nochEineKopie() {
+        val b = brenner ?: return
+        if (kopie == null) return
+        abbruch.set(false)
+        vorgang = vorgang?.copy(phase = Phase.VORBEREITEN, gut = null, ergebnis = null, fertig = 0, nochmal = false, seit = SystemClock.elapsedRealtime())
+        BrennDienst.starten(context, vorgang?.titel ?: "")
+        faden.execute { runCatching { b.mmc.auswerfen() }; kopieBrennen(b) }
+    }
+
+    /** On the USB thread: wait for a fitting blank (eject a wrong one), then burn the image and check it. */
+    private fun kopieBrennen(b: Brenner) {
+        val k = kopie ?: return
+        val e = runCatching {
+            var m: Medium? = null
+            var zuletzt = ""
+            while (m == null) {
+                if (abbruch.get()) throw Abgebrochen()
+                val jetzt = runCatching { if (b.mmc.bereit() == null) b.mmc.medium() else null }.getOrNull()
+                val hinweis = when {
+                    jetzt == null -> tr("Jetzt einen Rohling einlegen ({art}).", "art" to if (k.audio) "CD-R" else if (k.bloecke > Platz.CD) "DVD" else tr("CD oder DVD"))
+                    jetzt.zustand != Zustand.LEER -> tr("Diese Scheibe ist nicht leer – bitte einen leeren Rohling einlegen.")
+                    k.audio && !jetzt.istCd -> tr("Für eine Audio-CD braucht es eine CD-R.")
+                    jetzt.freieBloecke in 1 until (if (k.audio) k.bloecke + 150 else k.bloecke) ->
+                        tr("Der Rohling ist zu klein – bitte einen größeren einlegen.")
+                    else -> { m = jetzt; null }
+                }
+                if (hinweis != null) {
+                    if (hinweis != zuletzt) {
+                        zuletzt = hinweis
+                        haupt.post { vorgang = vorgang?.copy(phase = Phase.VORBEREITEN, hinweis = hinweis, fertig = 0, gesamt = 0) }
+                        BrennDienst.melden(context, hinweis, 0.0)
+                        if (jetzt != null) runCatching { b.mmc.auswerfen() }
+                    }
+                    Thread.sleep(2000)
+                }
+            }
+            val medium = m!!
+            haupt.post { vorgang = vorgang?.copy(hinweis = null) }
+            if (k.audio) {
+                val c = k.cue!!
+                val spuren = Sichern.spuren(c, k.bloecke)
+                val ein = k.datei.inputStream().buffered(1 shl 20)
+                ein.use {
+                    var gelesen = 0L
+                    AudioBrennvorgang(b.mmc, beobachter(), abbruch).brennen(medium, spuren, Sichern.cdText(c), { i, senke ->
+                        val von = c.spuren[i].first * 2352
+                        if (von > gelesen) { ein.skip(von - gelesen); gelesen = von }
+                        var rest = spuren[i].bloecke * 2352
+                        val puffer = ByteArray(27 * 2352)
+                        while (rest > 0) {
+                            val r = ein.read(puffer, 0, minOf(rest, puffer.size.toLong()).toInt())
+                            if (r <= 0) break
+                            senke(puffer.copyOf(r)); rest -= r; gelesen += r
+                        }
+                    }, optionen.tempoKBs)
+                }
+                null
+            } else {
+                val bv = Brennvorgang(b.mmc, beobachter(), abbruch)
+                val start = bv.startAdresse(medium)
+                val abbild = Abbild(k.bloecke) { senke ->
+                    val sha = java.security.MessageDigest.getInstance("SHA-256")
+                    k.datei.inputStream().buffered(1 shl 20).use { ein ->
+                        val puffer = ByteArray(64 * 2048)
+                        while (true) {
+                            var n = 0
+                            while (n < puffer.size) { val r = ein.read(puffer, n, puffer.size - n); if (r < 0) break; n += r }
+                            if (n == 0) break
+                            val stueck = puffer.copyOf(n); sha.update(stueck); senke(stueck)
+                            if (n < puffer.size) break
+                        }
+                    }
+                    sha.digest()
+                }
+                val sha = bv.brennen(medium, abbild, start, abschliessen = true, tempoKBs = optionen.tempoKBs)
+                bv.pruefen(start, k.bloecke, sha)
+            }
+        }
+        haupt.post {
+            BrennDienst.beenden(context)
+            val ok = e.isSuccess && e.getOrNull() != false
+            vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = ok, hinweis = null, brennt = true, nochmal = ok && kopie != null,
+                ergebnis = e.fold(
+                    { p -> when (p) { true -> tr("Kopie gebrannt und geprüft – alles stimmt."); false -> tr("Gebrannt, aber beim Prüfen weicht etwas ab. Die Scheibe besser nicht verwenden."); null -> tr("Kopie gebrannt.") } },
+                    { x -> if (x is Abgebrochen) tr("Abgebrochen.") else tr("Brennen ging nicht: {grund}", "grund" to tr(x.message ?: x.toString())) }))
+            if (!ok && e.exceptionOrNull() is Abgebrochen) kopieWeg()
+            mediumPruefen()
+        }
+    }
+
+    /** „Abbild brennen …“: an ISO file as before, or a saved audio CD (its CUE and BIN chosen together). */
+    fun abbildBrennen(uris: List<Uri>) {
+        fun name(u: Uri) = Quellen.datei(context, u)?.name.orEmpty()
+        val cueUri = uris.firstOrNull { name(it).endsWith(".cue", true) }
+        if (cueUri == null) { uris.firstOrNull()?.let { isoBrennen(it) }; return }
+        val binUri = uris.firstOrNull { it != cueUri } ?: run { meldung = tr("Bitte die CUE- und die BIN-Datei zusammen auswählen."); return }
+        val b = brenner ?: return
+        val c = runCatching { Sichern.cueLesen(context.contentResolver.openInputStream(cueUri)!!.use { it.readBytes().toString(Charsets.UTF_8) }) }.getOrNull()
+        val laenge = Quellen.datei(context, binUri)?.groesse ?: 0L
+        if (c == null || c.spuren.isEmpty() || laenge <= 0) { meldung = tr("Die CUE-Datei lässt sich nicht lesen."); return }
+        kopieWeg()
+        abbruch.set(false)
+        vorgang = Vorgang(tr("„{name}“ brennen", "name" to c.album.ifBlank { tr("Audio-CD") }))
+        seite = Seite.VORGANG
+        BrennDienst.starten(context, vorgang!!.titel)
+        faden.execute {
+            // the BIN is copied into the phone first: a shared file can not be read twice reliably
+            val e = runCatching {
+                val ordner = File(context.getExternalFilesDir(null) ?: context.filesDir, "kopie").apply { mkdirs() }
+                val datei = File(ordner, "abbild.bin")
+                context.contentResolver.openInputStream(binUri)!!.use { ein -> datei.outputStream().use { ein.copyTo(it, 1 shl 20) } }
+                kopie = Kopie(datei, true, laenge / 2352, c.album, c, null)
+            }.exceptionOrNull()
+            if (e != null) haupt.post { vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = false, ergebnis = tr("Brennen ging nicht: {grund}", "grund" to (e.message ?: ""))) }
+            else kopieBrennen(b)
+        }
     }
 
     private fun beobachter() = object : Beobachter {

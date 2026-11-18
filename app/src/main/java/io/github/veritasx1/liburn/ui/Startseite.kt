@@ -173,16 +173,23 @@ private fun Bereit(m: BrennerModell, loeschen: () -> Unit, abschliessen: () -> U
 private fun BrennenAbschnitt(m: BrennerModell) {
     val p = palette()
     val md = m.medium
-    val iso = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(m::isoBrennen) }
+    val iso = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> if (uris.isNotEmpty()) m.abbildBrennen(uris) }
+    val sichernNach = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(m::scheibeSichern) }
     Abschnitt(tr("Brennen")) {
         Zeile(tr("Daten-CD oder -DVD …"), farbe = p.blue, aktiv = m.arbeit == null) { m.seite = Seite.DATEN }
         Zeile(tr("Audio-CD …"), farbe = p.blue, aktiv = m.arbeit == null) { m.seite = Seite.AUDIO }
         Zeile(tr("Video-DVD …"), farbe = p.blue, aktiv = m.arbeit == null) { m.seite = Seite.VIDEO }
         Zeile(tr("DVD aufs Handy holen …"), farbe = p.blue, aktiv = m.arbeit == null) { m.seite = Seite.DVD_HOLEN }
         Zeile(tr("Brennkorb"), if (m.korb.eintraege.isEmpty()) tr("leer") else "${m.korb.eintraege.size} · ${groesse(m.korb.groesse)}") { m.seite = Seite.KORB }
-        Zeile(tr("ISO-Datei brennen …"), farbe = p.blue, aktiv = m.arbeit == null && md != null, trenner = false) {
+        Zeile(tr("Abbild brennen (ISO oder BIN/CUE) …"), farbe = p.blue, aktiv = m.arbeit == null && md != null, trenner = false) {
             iso.launch(arrayOf("application/x-iso9660-image", "application/octet-stream", "*/*"))
         }
+    }
+    // Olaf 18.11.: keep a disc as a file, or burn it anew
+    val voll = md != null && md.zustand != Zustand.LEER
+    Abschnitt(tr("Sichern und kopieren"), fuss = tr("Audio-CDs werden BIN und CUE mit CD-Text, alle anderen Scheiben eine ISO-Datei. Kopieren geht mit einem Laufwerk: erst lesen, dann den Rohling einlegen. Kopiergeschützte Scheiben liest LiBurn nicht.")) {
+        Zeile(tr("Scheibe als Datei sichern …"), farbe = p.blue, aktiv = m.arbeit == null && voll) { sichernNach.launch(null) }
+        Zeile(tr("Scheibe kopieren …"), farbe = p.blue, aktiv = m.arbeit == null && voll, trenner = false) { m.scheibeKopieren() }
     }
 
 }
