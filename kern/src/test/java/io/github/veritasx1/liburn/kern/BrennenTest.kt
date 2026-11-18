@@ -118,3 +118,41 @@ class BrennenTest {
         File("build/iso-probe/zwei-sitzungen.start").writeText(start2.toString())
     }
 }
+
+class Brennen2Test {
+    private val zeit = 1_763_460_000_000L
+    private fun datei(n: String, g: Int, s: Int) = Datei(n, g.toLong(), zeit, { ByteArrayInputStream(ByteArray(g) { ((it + s) % 251).toByte() }) })
+
+    @Test
+    fun `DVD+RW anhaengen ohne Sitzungsverlust`() {
+        val lw = FalschesLaufwerk().apply { profil = 0x1A; loeschbar = true; frei = 2_295_104 }
+        val mmc = Mmc(BulkOnly(lw))
+        val b = Brennvorgang(mmc)
+        val s1 = IsoBild(Ordner("", zeit, mutableListOf(datei("eins.jpg", 40_000, 1))), "Korb", datum = zeit, polster = 0)
+        b.brennen(mmc.medium()!!, Abbild(s1.bloecke) { s1.schreiben(it) }, 0, abschliessen = false)
+        lw.discStatus = 2
+        val m = mmc.medium()!!
+        val start = b.startAdresse(m, anhaengen = true)
+        assertEquals((s1.bloecke + 15) / 16 * 16, start)
+        val alt = AlteSitzung.lesen({ l, n -> mmc.lesen(l, n) }, 0)!!
+        val neu = AlteSitzung.zusammenfuehren(alt, Ordner("", zeit, mutableListOf(datei("zwei.jpg", 30_000, 2))))
+        val s2 = IsoBild(neu, "Korb", startLba = start, datum = zeit, polster = 0)
+        b.brennen(m, Abbild(s2.bloecke) { s2.schreiben(it) }, start, abschliessen = false)
+        val danach = AlteSitzung.lesen({ l, n -> mmc.lesen(l, n) }, 0)!!
+        assertEquals(setOf("eins.jpg", "zwei.jpg"), danach.kinder.map { it.name }.toSet())
+        assertEquals(start + s2.bloecke, b.volumenEnde(0))
+    }
+
+    @Test
+    fun `offene CD-R spaeter abschliessen`() {
+        val lw = FalschesLaufwerk()
+        val mmc = Mmc(BulkOnly(lw))
+        val b = Brennvorgang(mmc)
+        val s1 = IsoBild(Ordner("", zeit, mutableListOf(datei("a.jpg", 10_000, 1))), "Offen", datum = zeit)
+        b.brennen(mmc.medium()!!, Abbild(s1.bloecke) { s1.schreiben(it) }, 0, abschliessen = false)
+        assertEquals(1, lw.discStatus)
+        b.abschliessen(mmc.medium()!!)
+        assertEquals(2, lw.discStatus)
+        assertFalse(lw.mehrsitzungOffen)
+    }
+}

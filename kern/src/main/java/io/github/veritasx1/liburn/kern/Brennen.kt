@@ -28,10 +28,30 @@ class Abbild(val bloecke: Long, val schreiben: ((ByteArray) -> Unit) -> ByteArra
 class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = object : Beobachter {},
                    private val abbruch: AtomicBoolean = AtomicBoolean(false)) {
 
-    /** Where the image must start (for [IsoBild]'s startLba): overwritable discs 0, else the next writable address. */
-    fun startAdresse(m: Medium): Long = when (m.profil) {
-        0x1A, 0x13, 0x12 -> 0
+    /** Where the image must start (for [IsoBild]'s startLba): the next writable address; overwritable discs 0 – or, to add
+     *  to what is there ([anhaengen], card 3134a49e), behind the existing file system, in whole ECC blocks. */
+    fun startAdresse(m: Medium, anhaengen: Boolean = false): Long = when (m.profil) {
+        0x1A, 0x13, 0x12 -> if (anhaengen) volumenEnde(0)?.let { (it + 15) / 16 * 16 } ?: 0 else 0
         else -> mmc.naechsteAdresse() ?: 0
+    }
+
+    /** The end of the ISO 9660 volume starting at [start] (volume space size), or null when there is none. */
+    fun volumenEnde(start: Long): Long? = runCatching {
+        val d = mmc.lesen(start + 16, 1)
+        if (String(d, 1, 5, Charsets.US_ASCII) != "CD001") null
+        else (d[80].toLong() and 0xFF) or ((d[81].toLong() and 0xFF) shl 8) or ((d[82].toLong() and 0xFF) shl 16) or ((d[83].toLong() and 0xFF) shl 24)
+    }.getOrNull()
+
+    /** Card 3134a49e: close an open disc without writing anything – then every drive reads it. CD and DVD-R: the write
+     *  page says „no next session“, CLOSE SESSION finalises; DVD+R: finalise (6). Overwritable discs need nothing. */
+    fun abschliessen(m: Medium) {
+        beobachter.phase(Phase.ABSCHLIESSEN)
+        when (m.profil) {
+            0x09, 0x0A -> { mmc.schreibParameter(1, offenLassen = false, dvd = false); mmc.schliessen(2) }
+            0x11, 0x14, 0x15 -> { mmc.schreibParameter(0, offenLassen = false, dvd = true, festesPaket = true); mmc.schliessen(2) }
+            0x1B, 0x2B -> mmc.schliessen(6)
+        }
+        beobachter.phase(Phase.FERTIG)
     }
 
     /** Burns [abbild] onto [m] from [start]; [abschliessen] closes the disc (else a further session stays possible).
@@ -58,6 +78,10 @@ class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = ob
         }
 
         beobachter.phase(Phase.BRENNEN)
+        // adding to an overwritable disc: the new descriptors (image blocks 16–18) are copied to 16–18 at the end
+        val ueberschreibbar = profil in setOf(0x1A, 0x13, 0x12)
+        val deskriptoren = if (ueberschreibbar && start > 0) java.io.ByteArrayOutputStream() else null
+        var gezaehlt = 0L
         val puffer = ByteArray(SCHREIB_BLOECKE * 2048)
         var imPuffer = 0
         var lba = start
@@ -71,6 +95,12 @@ class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = ob
             beobachter.fortschritt(fertig, abbild.bloecke)
         }
         val sha = abbild.schreiben { stueck ->
+            if (deskriptoren != null && gezaehlt < 19 * 2048) {
+                val von = maxOf(0L, 16 * 2048 - gezaehlt).toInt()
+                val bis = minOf(stueck.size.toLong(), 19 * 2048 - gezaehlt).toInt()
+                if (von < bis) deskriptoren.write(stueck, von, bis - von)
+            }
+            gezaehlt += stueck.size
             var pos = 0
             while (pos < stueck.size) {
                 val n = minOf(puffer.size - imPuffer, stueck.size - pos)
@@ -99,6 +129,11 @@ class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = ob
             0x11, 0x14, 0x15 -> if (!abschliessen) { mmc.schliessen(1, spur); mmc.schliessen(2) }   // DAO closes by itself
             0x1B, 0x2B -> { mmc.schliessen(1, spur); mmc.schliessen(if (abschliessen) 6 else 2) }
             0x1A -> runCatching { mmc.schliessen(2) }                                              // stops background formatting
+        }
+        if (deskriptoren != null) {
+            // growisofs' way: the volume descriptors at 16 now point at the new tree – nothing of the old is lost
+            mmc.schreiben(16, deskriptoren.toByteArray().copyOf(3 * 2048))
+            mmc.synchronisieren()
         }
         return sha
     }
