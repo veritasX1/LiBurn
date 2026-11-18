@@ -3,6 +3,8 @@ package io.github.veritasx1.liburn
 import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import io.github.veritasx1.liburn.kern.Datei
 import io.github.veritasx1.liburn.kern.Ordner
 import org.json.JSONArray
@@ -17,6 +19,12 @@ import java.io.File
 class KorbEintrag(val name: String, val datei: File, val groesse: Long, val dazu: Long)
 
 class Brennkorb(context: Context) {
+    private val prefs = context.getSharedPreferences("brennkorb", Context.MODE_PRIVATE)
+    /** Olaf 18.11.: „brennkorb soll man selber benennen können“ – the disc's name, kept until changed (empty: today's date). */
+    var name by androidx.compose.runtime.mutableStateOf(prefs.getString("name", "") ?: "")
+        private set
+
+    fun benennen(n: String) { name = n.take(32); prefs.edit().putString("name", name).apply() }
     private val ordner = File(context.getExternalFilesDir(null) ?: context.filesDir, "brennkorb").apply { mkdirs() }
     private val liste = File(ordner, "korb.json")
     val eintraege = mutableStateListOf<KorbEintrag>()

@@ -495,6 +495,11 @@ class BrennerModell(private val context: Context) {
 
     var teilenGelesen by mutableStateOf(false)
         private set
+    /** The disc's name for „Jetzt brennen (bleibt offen)“ from a share (Olaf 18.11.: name it yourself). */
+    var geteiltName by mutableStateOf("")
+
+    /** The default name of a disc: today's date (instead of „BRENNKORB“/„GETEILT“). */
+    fun heute(): String = java.text.SimpleDateFormat("d. MMMM yyyy", java.util.Locale.getDefault()).format(java.util.Date())
 
     fun teilen(uris: List<Uri>) {
         geteilt.clear()
@@ -514,7 +519,7 @@ class BrennerModell(private val context: Context) {
     /** „Jetzt brennen (bleibt offen)“ straight from the share (its permission lasts while LiBurn is open). */
     fun geteiltBrennen() {
         val o = Ordner("", System.currentTimeMillis(), geteilt.map { it.eintrag }.toMutableList())
-        datenBrennen(o, tr("Geteilt"), abschliessen = false, pruefen = true) { geteilt.clear() }
+        datenBrennen(o, geteiltName.ifBlank { heute() }, abschliessen = false, pruefen = true) { geteilt.clear() }
     }
 
     fun geteiltInDenKorb() {
@@ -542,7 +547,7 @@ class BrennerModell(private val context: Context) {
 
     fun korbBrennen() {
         val welche = korb.eintraege.toList()
-        datenBrennen(korb.wurzel(welche), tr("Brennkorb"), abschliessen = false, pruefen = true) { korb.gebrannt(welche) }
+        datenBrennen(korb.wurzel(welche), korb.name.ifBlank { heute() }, abschliessen = false, pruefen = true) { korb.gebrannt(welche) }
     }
 
     /** Close an open disc (card 3134a49e: „später Abschließen“). Michelle 18.11.: on a CD-R whose last session is already

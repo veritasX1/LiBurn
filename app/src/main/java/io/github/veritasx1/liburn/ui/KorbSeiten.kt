@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -18,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import io.github.veritasx1.liburn.BrennerModell
 import io.github.veritasx1.liburn.Lage
 import io.github.veritasx1.liburn.Platz
@@ -43,6 +47,9 @@ fun TeilenSeite(m: BrennerModell) {
                     Fortschritt(-1f, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp))
                 }
                 m.geteilt.forEachIndexed { i, w -> Zeile(w.name, groesse(w.groesse), trenner = i < m.geteilt.lastIndex) }
+            }
+            Abschnitt(tr("Name der Scheibe"), fuss = tr("So heißt die Scheibe am Computer.")) {
+                NamensFeld(m.geteiltName, m.heute()) { m.geteiltName = it }
             }
             val kopie = m.korbKopie
             if (kopie != null) Abschnitt(tr("In den Brennkorb")) {
@@ -83,6 +90,9 @@ fun KorbSeite(m: BrennerModell) {
                 if (k.eintraege.isEmpty()) Zeile(tr("Der Brennkorb ist leer. Fotos, Videos und Dateien kommen über „Teilen → LiBurn“ hinein."), aktiv = false, trenner = false)
                 k.eintraege.toList().forEachIndexed { i, e -> Zeile(e.name, groesse(e.groesse), trenner = i < k.eintraege.lastIndex) }
             }
+            Abschnitt(tr("Name der Scheibe"), fuss = tr("So heißt die Scheibe am Computer. Bei einer weiteren Sitzung gilt der neue Name.")) {
+                NamensFeld(k.name, m.heute()) { k.benennen(it) }
+            }
             Abschnitt(null, fuss = sitzungsHinweis(md) + (m.meldung?.let { " $it" } ?: "")) {
                 Zeile(tr("Jetzt brennen (bleibt offen)"), farbe = p.blue, aktiv = k.eintraege.isNotEmpty() && passt && m.lage == Lage.Bereit) { m.korbBrennen() }
                 Zeile(tr("Brennkorb leeren …"), farbe = p.red, aktiv = k.eintraege.isNotEmpty(), trenner = false) { leeren = true }
@@ -101,4 +111,16 @@ fun sitzungsHinweis(md: Medium?): String = when {
     md.profil in setOf(0x1A, 0x13, 0x12) -> tr("Auf dieser {art} wird angehängt – es geht nichts verloren.", "art" to md.artGenau)
     md.istCd -> tr("Jede weitere Sitzung kostet auf einer CD etwa 13,5 MB.")
     else -> tr("Jede weitere Sitzung kostet auf einer DVD nur wenig Platz.")
+}
+
+/** Olaf 18.11.: the disc's name, typed in – today's date when left empty. */
+@Composable
+fun NamensFeld(wert: String, vorgabe: String, aendern: (String) -> Unit) {
+    val p = palette()
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
+        if (wert.isEmpty()) androidx.compose.foundation.text.BasicText(vorgabe, style = style(17f, 400, p.tertiary))
+        androidx.compose.foundation.text.BasicTextField(wert, { aendern(it.take(32)) }, singleLine = true, textStyle = style(17f, 400, p.label),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(p.blue),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = tr("Name der Scheibe") })
+    }
 }
