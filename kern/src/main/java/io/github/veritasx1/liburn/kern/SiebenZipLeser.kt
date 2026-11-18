@@ -194,6 +194,13 @@ class SiebenZipLeser(private val lesen: (Long, Int) -> ByteArray, passwort: Stri
     }
 
     companion object {
+        /** [SiebenZip.kennung] of an archive, read without the password. */
+        fun kennung(lesen: (Long, Int) -> ByteArray): String {
+            val s = lesen(0, 32)
+            fun le(i: Int, n: Int): Long { var v = 0L; for (k in n - 1 downTo 0) v = (v shl 8) or (s[i + k].toLong() and 0xFF); return v }
+            return SiebenZip.kennung(lesen(32 + le(12, 8), le(20, 8).toInt()))
+        }
+
         /** Copies a file of the archive into [aus]. */
         fun kopieren(ein: InputStream, aus: OutputStream) = ein.copyTo(aus, 1 shl 20)
     }

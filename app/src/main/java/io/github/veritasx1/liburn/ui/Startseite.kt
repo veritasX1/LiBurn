@@ -68,6 +68,7 @@ fun App(m: BrennerModell, bildschirmAn: (Boolean) -> Unit) {
         Seite.AUDIO -> AudioSeite(m)
         Seite.VIDEO -> VideoSeite(m)
         Seite.DVD_HOLEN -> DvdHolenSeite(m)
+        Seite.OEFFNEN -> OeffnenSeite(m)
     }
 }
 
@@ -189,7 +190,8 @@ private fun BrennenAbschnitt(m: BrennerModell) {
     val voll = md != null && md.zustand != Zustand.LEER
     Abschnitt(tr("Sichern und kopieren"), fuss = tr("Audio-CDs werden BIN und CUE mit CD-Text, alle anderen Scheiben eine ISO-Datei. Kopieren geht mit einem Laufwerk: erst lesen, dann den Rohling einlegen. Kopiergeschützte Scheiben liest LiBurn nicht.")) {
         Zeile(tr("Scheibe als Datei sichern …"), farbe = p.blue, aktiv = m.arbeit == null && voll) { sichernNach.launch(null) }
-        Zeile(tr("Scheibe kopieren …"), farbe = p.blue, aktiv = m.arbeit == null && voll, trenner = false) { m.scheibeKopieren() }
+        Zeile(tr("Scheibe kopieren …"), farbe = p.blue, aktiv = m.arbeit == null && voll) { m.scheibeKopieren() }
+        Zeile(tr("Verschlüsselte Scheibe öffnen …"), farbe = p.blue, aktiv = m.arbeit == null && voll, trenner = false) { m.seite = Seite.OEFFNEN }
     }
 
 }

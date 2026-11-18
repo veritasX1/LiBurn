@@ -50,7 +50,7 @@ sealed interface Lage {
 
 data class Arbeit(val titel: String, val fortschritt: Float, val seit: Long = SystemClock.elapsedRealtime())
 
-enum class Seite { START, DATEN, VORGANG, TEILEN, KORB, AUDIO, VIDEO, DVD_HOLEN }
+enum class Seite { START, DATEN, VORGANG, TEILEN, KORB, AUDIO, VIDEO, DVD_HOLEN, OEFFNEN }
 
 /** A burn (or saving an ISO file) under way: its phase, how far, since when – and in the end the result. */
 data class Vorgang(
@@ -234,7 +234,127 @@ class BrennerModell(private val context: Context) {
 
     fun datenBrennen() {
         val opt = optionen
-        datenBrennen(projekt.wurzel(), projekt.name.ifBlank { tr("Daten") }, opt.abschliessen, opt.pruefen) {}
+        val name = projekt.name.ifBlank { tr("Daten") }
+        datenBrennen(geschuetzt(projekt.wurzel(), name), name, opt.abschliessen, opt.pruefen) {}
+    }
+
+    // ---------- B10 458a0baf: a disc with a password ----------
+
+    var schutzAn by mutableStateOf(false)
+    var schutzPasswort by mutableStateOf("")
+    var schutzWiederholung by mutableStateOf("")
+    var schutzMerken by mutableStateOf(false)
+    /** unlocked by the fingerprint right before the burn: keeps this disc's password behind it */
+    var merkCipher: javax.crypto.Cipher? = null
+
+    /** With a password: the files as one encrypted 7z archive (+ LIESMICH.txt) – the password fields are emptied then. */
+    private fun geschuetzt(wurzel: Ordner, name: String): Ordner {
+        if (!schutzAn || schutzPasswort.isEmpty()) return wurzel
+        val (o, z) = Schutz.verpacken(wurzel, name, schutzPasswort)
+        merkCipher?.let { c -> runCatching { Schutz.merken(context, z.kennung, schutzPasswort, c) }.onFailure { android.util.Log.w("LiBurn", "Passwort merken", it) } }
+        merkCipher = null
+        schutzPasswort = ""; schutzWiederholung = ""
+        return o
+    }
+
+    /** An encrypted archive on the inserted disc. */
+    class Behaelter(val name: String, val groesse: Long, val kennung: String, val lesen: (Long, Int) -> ByteArray)
+    var behaelter by mutableStateOf<Behaelter?>(null)
+        private set
+    var behaelterHinweis by mutableStateOf<String?>(null)
+    var behaelterLiest by mutableStateOf(false)
+        private set
+
+    /** Looks for the 7z archive on the disc (the last session's files). */
+    fun behaelterSuchen() {
+        val b = brenner ?: run { behaelterHinweis = tr("Kein Brenner angeschlossen"); return }
+        behaelterLiest = true; behaelter = null; behaelterHinweis = null
+        faden.execute {
+            val e = runCatching {
+                b.mmc.medium() ?: throw IllegalStateException(tr("Keine CD oder DVD eingelegt"))
+                val start = b.mmc.letzteSitzungStart() ?: 0L
+                val baum = AlteSitzung.lesen({ l, n -> b.mmc.lesen(l, n) }, start) ?: throw IllegalStateException(tr("Auf der Scheibe sind keine Dateien."))
+                fun suchen(o: Ordner): io.github.veritasx1.liburn.kern.Datei? =
+                    o.kinder.filterIsInstance<io.github.veritasx1.liburn.kern.Datei>().firstOrNull { it.name.endsWith(".7z", true) }
+                        ?: o.kinder.filterIsInstance<Ordner>().firstNotNullOfOrNull { suchen(it) }
+                val d = suchen(baum) ?: throw IllegalStateException(tr("Auf dieser Scheibe ist nichts verschlüsselt."))
+                val lesen = extentLeser(b, d.alteExtents.orEmpty())
+                Behaelter(d.name, d.groesse, io.github.veritasx1.liburn.kern.SiebenZipLeser.kennung(lesen), lesen)
+            }
+            haupt.post {
+                behaelterLiest = false
+                e.onSuccess { behaelter = it }.onFailure { behaelterHinweis = tr(it.message ?: it.toString()); android.util.Log.w("LiBurn", "Behälter suchen", it) }
+            }
+        }
+    }
+
+    /** Bytes of a file on the disc by its extents (absolute block, bytes). */
+    private fun extentLeser(b: Brenner, extents: List<Pair<Long, Long>>): (Long, Int) -> ByteArray = { pos, n ->
+        val aus = java.io.ByteArrayOutputStream(n)
+        var p = pos; var rest = n.toLong(); var basis = 0L
+        for ((block, bytes) in extents) {
+            if (rest <= 0) break
+            if (p >= basis + bytes) { basis += bytes; continue }
+            var innen = p - basis
+            while (rest > 0 && innen < bytes) {
+                val erster = block + innen / 2048
+                val versatz = (innen % 2048).toInt()
+                val wieviel = minOf(rest, bytes - innen)
+                val bloecke = ((versatz + wieviel + 2047) / 2048).toInt().coerceAtMost(32)
+                val d = b.mmc.lesen(erster, bloecke)
+                val k = minOf(wieviel, (bloecke * 2048 - versatz).toLong()).toInt()
+                aus.write(d, versatz, k)
+                innen += k; p += k; rest -= k
+            }
+            basis += bytes
+        }
+        aus.toByteArray()
+    }
+
+    /** Unpacks the archive into a new folder of the chosen place. */
+    fun behaelterOeffnen(baum: Uri, passwort: String) {
+        val b = brenner ?: return
+        val bh = behaelter ?: return
+        abbruch.set(false)
+        vorgang = Vorgang(tr("„{name}“ öffnen", "name" to bh.name), Phase.BRENNEN, brennt = false, kopf = tr("Öffnen"))
+        seite = Seite.VORGANG
+        BrennDienst.starten(context, vorgang!!.titel)
+        faden.execute {
+            var anzahl = 0
+            val e = runCatching {
+                val l = io.github.veritasx1.liburn.kern.SiebenZipLeser(bh.lesen, passwort)
+                val gesamt = l.dateien.sumOf { it.groesse }.coerceAtLeast(1)
+                val cr = context.contentResolver
+                val wurzelDoc = android.provider.DocumentsContract.buildDocumentUriUsingTree(baum, android.provider.DocumentsContract.getTreeDocumentId(baum))
+                val ziel = android.provider.DocumentsContract.createDocument(cr, wurzelDoc, android.provider.DocumentsContract.Document.MIME_TYPE_DIR,
+                    bh.name.substringBeforeLast('.')) ?: throw java.io.IOException(tr("Die Datei lässt sich nicht anlegen."))
+                val ordner = HashMap<String, Uri>().apply { put("", ziel) }
+                fun ordnerFuer(pfad: String): Uri = ordner.getOrPut(pfad) {
+                    val eltern = ordnerFuer(pfad.substringBeforeLast('/', ""))
+                    android.provider.DocumentsContract.createDocument(cr, eltern, android.provider.DocumentsContract.Document.MIME_TYPE_DIR, pfad.substringAfterLast('/'))
+                        ?: throw java.io.IOException(tr("Die Datei lässt sich nicht anlegen."))
+                }
+                melder()(0, gesamt)
+                val m = melder()
+                l.auspacken({ f -> if (abbruch.get()) throw Abgebrochen(); m(f, gesamt) }) { d, ein ->
+                    if (d.ordner) { ordnerFuer(d.pfad); return@auspacken }
+                    val doc = android.provider.DocumentsContract.createDocument(cr, ordnerFuer(d.pfad.substringBeforeLast('/', "")), "application/octet-stream", d.pfad.substringAfterLast('/'))
+                        ?: throw java.io.IOException(tr("Die Datei lässt sich nicht anlegen."))
+                    cr.openOutputStream(doc, "w")?.use { ein.copyTo(it, 1 shl 20) }
+                    anzahl++
+                }
+            }.exceptionOrNull()
+            if (e != null) android.util.Log.w("LiBurn", "Behälter öffnen", e)
+            haupt.post {
+                BrennDienst.beenden(context)
+                vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = e == null, ergebnis = when (e) {
+                    null -> tr("{n} Dateien entschlüsselt und auf dem Handy abgelegt.", "n" to anzahl)
+                    is io.github.veritasx1.liburn.kern.SiebenZipLeser.FalschesPasswort -> tr("Das Passwort stimmt nicht.")
+                    is Abgebrochen -> tr("Abgebrochen.")
+                    else -> tr("Öffnen ging nicht: {grund}", "grund" to tr(e.message ?: e.toString()))
+                })
+            }
+        }
     }
 
     /** A data image of [neu] onto the disc. Not closed: on a disc with something on it a further session (CD, DVD-R,
@@ -724,7 +844,8 @@ class BrennerModell(private val context: Context) {
     /** „Jetzt brennen (bleibt offen)“ straight from the share (its permission lasts while LiBurn is open). */
     fun geteiltBrennen() {
         val o = Ordner("", System.currentTimeMillis(), geteilt.map { it.eintrag }.toMutableList())
-        datenBrennen(o, geteiltName.ifBlank { heute() }, abschliessen = false, pruefen = true) { geteilt.clear() }
+        val name = geteiltName.ifBlank { heute() }
+        datenBrennen(geschuetzt(o, name), name, abschliessen = false, pruefen = true) { geteilt.clear() }
     }
 
     fun geteiltInDenKorb() {
@@ -752,7 +873,8 @@ class BrennerModell(private val context: Context) {
 
     fun korbBrennen() {
         val welche = korb.eintraege.toList()
-        datenBrennen(korb.wurzel(welche), korb.name.ifBlank { heute() }, abschliessen = false, pruefen = true) { korb.gebrannt(welche) }
+        val name = korb.name.ifBlank { heute() }
+        datenBrennen(geschuetzt(korb.wurzel(welche), name), name, abschliessen = false, pruefen = true) { korb.gebrannt(welche) }
     }
 
     /** Close an open disc (card 3134a49e: „später Abschließen“). Michelle 18.11.: on a CD-R whose last session is already
@@ -828,7 +950,7 @@ class BrennerModell(private val context: Context) {
     /** B2 point 5: the compilation as an ISO file (to keep, or to burn later). */
     fun isoSichern(ziel: Uri) {
         val name = projekt.name.ifBlank { tr("Daten") }
-        val iso = IsoBild(projekt.wurzel(), name)
+        val iso = IsoBild(geschuetzt(projekt.wurzel(), name), name)
         abbruch.set(false)
         vorgang = Vorgang(tr("ISO-Datei sichern"), Phase.BRENNEN, 0, iso.bloecke, brennt = false, kopf = tr("Sichern"))
         seite = Seite.VORGANG

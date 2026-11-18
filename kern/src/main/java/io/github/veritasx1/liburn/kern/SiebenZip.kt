@@ -35,6 +35,10 @@ class SiebenZip(private val wurzel: Ordner, passwort: String, private val zufall
     private val kopf: ByteArray = kopfVerschluesselt()
     private val naechster: ByteArray = naechsterKopf()
 
+    /** Tells this archive apart without its password (the encoded header holds the random salt and IV) – for the
+     *  password kept behind the fingerprint. */
+    val kennung: String = kennung(naechster)
+
     /** The archive's length in bytes. */
     val groesse: Long = 32 + datenGepackt + kopf.size + naechster.size
 
@@ -200,6 +204,9 @@ class SiebenZip(private val wurzel: Ordner, passwort: String, private val zufall
         const val ZYKLEN = 19
 
         fun crc(d: ByteArray): Long = CRC32().apply { update(d) }.value
+
+        fun kennung(naechsterKopf: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(naechsterKopf).take(16).joinToString("") { "%02x".format(it) }
 
         /** 7-Zip's key: SHA-256 over 2^[zyklen] times (salt, password UTF-16LE, 64-bit counter). */
         fun schluessel(passwort: String, salz: ByteArray, zyklen: Int): ByteArray {

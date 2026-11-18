@@ -112,6 +112,7 @@ fun DatenSeite(m: BrennerModell) {
                 }
             }
 
+            SchutzAbschnitt(m)
             val opt = m.optionen
             Abschnitt(tr("Brennen"), fuss = if (opt.abschliessen) tr("Abgeschlossen läuft die Scheibe in jedem Laufwerk. Offen lässt sich später mehr dazubrennen.")
                                            else tr("Offen lässt sich später mehr dazubrennen – manche alten Geräte lesen solche Scheiben nicht.") + " " + sitzungsHinweis(md)) {
@@ -121,11 +122,12 @@ fun DatenSeite(m: BrennerModell) {
             }
 
             Abschnitt(null, fuss = tr("Als ISO-Datei lässt sich die Zusammenstellung aufheben oder später brennen.")) {
-                Zeile(tr("Als ISO-Datei sichern …"), farbe = p.blue, aktiv = pr.eintraege.isNotEmpty() && pr.liest == 0, trenner = false) {
+                Zeile(tr("Als ISO-Datei sichern …"), farbe = p.blue, aktiv = pr.eintraege.isNotEmpty() && pr.liest == 0 && schutzBereit(m), trenner = false) {
                     isoZiel.launch("$name.iso")
                 }
             }
-            GefuellterKnopf(tr("Brennen"), aktiv = kannBrennen, modifier = Modifier.padding(16.dp)) { m.datenBrennen() }
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            GefuellterKnopf(tr("Brennen"), aktiv = kannBrennen && schutzBereit(m), modifier = Modifier.padding(16.dp)) { mitSchutz(ctx, m) { m.datenBrennen() } }
         }
     }
 }

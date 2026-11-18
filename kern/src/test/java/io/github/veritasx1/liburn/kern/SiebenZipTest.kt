@@ -37,6 +37,9 @@ class SiebenZipTest {
         val bytes = SiebenZip(baum, "Pass wort ü").oeffnen().readBytes()
         val lesen = { pos: Long, n: Int -> bytes.copyOfRange(pos.toInt(), (pos + n).toInt()) }
         try { SiebenZipLeser(lesen, "falsch"); org.junit.Assert.fail("falsches Passwort nicht bemerkt") } catch (_: SiebenZipLeser.FalschesPasswort) {}
+        val z = SiebenZip(baum, "x")
+        val zb = z.oeffnen().readBytes()
+        assertEquals(z.kennung, SiebenZipLeser.kennung { pos, n -> zb.copyOfRange(pos.toInt(), (pos + n).toInt()) })
         val l = SiebenZipLeser(lesen, "Pass wort ü")
         assertEquals(listOf("a.txt", "Fotos", "Fotos/b.jpg", "Fotos/c.bin", "Fotos/leer.txt", "Leer"), l.dateien.map { it.pfad })
         assertEquals(listOf(false, true, false, false, false, true), l.dateien.map { it.ordner })

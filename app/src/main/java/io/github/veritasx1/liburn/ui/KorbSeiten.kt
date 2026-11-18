@@ -33,6 +33,7 @@ import io.github.veritasx1.liburn.tr
 @Composable
 fun TeilenSeite(m: BrennerModell) {
     val p = palette()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     BackHandler { m.geteilt.clear(); m.seite = Seite.START }
     val groesse = m.geteilt.sumOf { it.groesse }
     val md = m.medium
@@ -51,13 +52,14 @@ fun TeilenSeite(m: BrennerModell) {
             Abschnitt(tr("Name der Scheibe"), fuss = tr("So heißt die Scheibe am Computer.")) {
                 NamensFeld(m.geteiltName, m.heute()) { m.geteiltName = it }
             }
+            SchutzAbschnitt(m)
             val kopie = m.korbKopie
             if (kopie != null) Abschnitt(tr("In den Brennkorb")) {
                 Zeile(tr("Wird übernommen"), "%d %%".format((kopie * 100).toInt()), trenner = false)
                 Fortschritt(kopie, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp))
             }
             Abschnitt(null, fuss = sitzungsHinweis(md) + " " + tr("Der Brennkorb sammelt, bis du alles in einem Rutsch brennst.")) {
-                Zeile(tr("Jetzt brennen (bleibt offen)"), farbe = p.blue, aktiv = m.geteilt.isNotEmpty() && passt && m.lage == Lage.Bereit && kopie == null) { m.geteiltBrennen() }
+                Zeile(tr("Jetzt brennen (bleibt offen)"), farbe = p.blue, aktiv = m.geteilt.isNotEmpty() && passt && m.lage == Lage.Bereit && kopie == null && schutzBereit(m)) { mitSchutz(ctx, m) { m.geteiltBrennen() } }
                 Zeile(tr("In den Brennkorb"), farbe = p.blue, aktiv = m.geteilt.isNotEmpty() && kopie == null, trenner = false) { m.geteiltInDenKorb() }
             }
             if (m.lage != Lage.Bereit) Abschnitt(null, fuss = tr("Zum Brennen den Brenner anschließen und eine Scheibe einlegen.")) {
@@ -71,6 +73,7 @@ fun TeilenSeite(m: BrennerModell) {
 @Composable
 fun KorbSeite(m: BrennerModell) {
     val p = palette()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var leeren by remember { mutableStateOf(false) }
     BackHandler { m.seite = Seite.START }
     val k = m.korb
@@ -93,8 +96,9 @@ fun KorbSeite(m: BrennerModell) {
             Abschnitt(tr("Name der Scheibe"), fuss = tr("So heißt die Scheibe am Computer. Bei einer weiteren Sitzung gilt der neue Name.")) {
                 NamensFeld(k.name, m.heute()) { k.benennen(it) }
             }
+            SchutzAbschnitt(m)
             Abschnitt(null, fuss = sitzungsHinweis(md) + (m.meldung?.let { " $it" } ?: "")) {
-                Zeile(tr("Jetzt brennen (bleibt offen)"), farbe = p.blue, aktiv = k.eintraege.isNotEmpty() && passt && m.lage == Lage.Bereit) { m.korbBrennen() }
+                Zeile(tr("Jetzt brennen (bleibt offen)"), farbe = p.blue, aktiv = k.eintraege.isNotEmpty() && passt && m.lage == Lage.Bereit && schutzBereit(m)) { mitSchutz(ctx, m) { m.korbBrennen() } }
                 Zeile(tr("Brennkorb leeren …"), farbe = p.red, aktiv = k.eintraege.isNotEmpty(), trenner = false) { leeren = true }
             }
         }
@@ -117,6 +121,7 @@ fun sitzungsHinweis(md: Medium?): String = when {
 @Composable
 fun NamensFeld(wert: String, vorgabe: String, aendern: (String) -> Unit) {
     val p = palette()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
         if (wert.isEmpty()) androidx.compose.foundation.text.BasicText(vorgabe, style = style(17f, 400, p.tertiary))
         androidx.compose.foundation.text.BasicTextField(wert, { aendern(it.take(32)) }, singleLine = true, textStyle = style(17f, 400, p.label),
