@@ -15,7 +15,11 @@ android {
 
 android {
     testOptions {
-        unitTests.all { t -> (project.findProperty("videots") as String?)?.let { t.systemProperty("liburn.videots", it) } }
+        unitTests.all { t ->
+            (project.findProperty("videots") as String?)?.let { t.systemProperty("liburn.videots", it) }
+            // card B7: real DVD images (Michelle's from LiBurn) for the reader
+            (project.findProperty("dvdisos") as String?)?.let { t.systemProperty("liburn.dvdisos", it) }
+        }
     }
 }
 

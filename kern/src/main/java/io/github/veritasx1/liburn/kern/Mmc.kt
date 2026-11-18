@@ -503,4 +503,13 @@ class Mmc(private val t: Transport) {
         }
         return aus
     }
+
+    // ---------- B7: reading own video DVDs ----------
+
+    /** READ DISC STRUCTURE format 01h: the disc's copy protection (0 = none, 1 = CSS …). Card B7: a protected disc is not
+     *  read – own recordings have none. Null when the drive does not say (a CD, no disc). */
+    fun kopierschutz(): Int? = runCatching {
+        val d = t.befehl(byteArrayOf(0xAD.toByte(), 0, 0, 0, 0, 0, 0, 0x01, 0, 8, 0, 0), Richtung.LESEN, 8)
+        if (d.size >= 5) d[4].toInt() and 0xFF else null
+    }.getOrNull()
 }
