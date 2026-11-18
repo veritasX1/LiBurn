@@ -259,7 +259,8 @@ object VideoDvd {
         p.color = text; p.typeface = schrift; p.textSize = 46f
         cv.drawText(titel.ifBlank { tr("Video-DVD") }, rand, 110f, p)
         p.typeface = android.graphics.Typeface.SANS_SERIF; p.textSize = 24f; p.color = grau
-        cv.drawText(datum, rand, 148f, p)
+        // Michelle 18.11.: when the title is the date already, it is not said twice
+        if (datum.isNotBlank() && datum != titel.trim()) cv.drawText(datum, rand, 148f, p)
         // buttons in the drawn picture's coordinates, then to 720 wide
         val knoepfe = mutableListOf<Knopf>()
         val eintraege = listOf(tr("Alles abspielen") to 0) + clips.take(10).mapIndexed { i, k ->
