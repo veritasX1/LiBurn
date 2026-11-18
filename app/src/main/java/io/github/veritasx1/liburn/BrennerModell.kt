@@ -557,7 +557,8 @@ class BrennerModell(private val context: Context) {
                     }
                     geholt += r.uri
                     if (r.fehlstellen.isNotEmpty()) fehlstellen += tr("Titel {n}: {stellen}", "n" to t.nummer,
-                        "stellen" to r.fehlstellen.take(5).joinToString { "%d:%02d".format((it / 60).toInt(), (it % 60).toInt()) } + if (r.fehlstellen.size > 5) " …" else "")
+                        "stellen" to r.fehlstellen.filter { it >= 0 }.map { it.toInt() }.distinct().let { z ->
+                            z.take(6).joinToString { "%d:%02d".format(it / 60, it % 60) } + if (z.size > 6) " …" else "" }.ifEmpty { tr("Stellen ohne Zeitangabe") })
                 }
             }.exceptionOrNull()
             haupt.post {

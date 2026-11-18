@@ -47,4 +47,15 @@ class DvdLeserTest {
             assertTrue(titel[0].sektoren > 8000)
         }
     }
+
+    @Test
+    fun `AVCHD-Cliplaenge aus der CLPI`() {
+        // header „HDMV0200“, SequenceInfo at 40: length, reserved, 1 ATC sequence (SPN 0, 1 STC: PID, SPN, start, end)
+        val d = ByteArray(80)
+        "HDMV0200".toByteArray().copyInto(d, 0)
+        java.nio.ByteBuffer.wrap(d).putInt(8, 40)
+        val si = java.nio.ByteBuffer.wrap(d, 40, 40)
+        si.putInt(20).put(0).put(1).putInt(0).put(1).put(0).putShort(0x1001).putInt(0).putInt(45000 * 10).putInt(45000 * 10 + 45000 * 125)
+        assertEquals(125.0, DvdLeser.clipLaenge(d), 0.001)
+    }
 }

@@ -268,5 +268,8 @@
  "{n} Titel in Filme/LiBurn/{name}.": "{n} titres dans Films/LiBurn/{name}.",
  "{n} Titel in Filme/LiBurn/{name}. Nicht lesbare Stellen wurden übersprungen – {stellen}": "{n} titres dans Films/LiBurn/{name}. Les passages illisibles ont été sautés – {stellen}",
  "{n} Titel sind schon auf dem Handy.": "{n} titres sont déjà sur le téléphone.",
- "„{name}“ aufs Handy holen": "Copier « {name} » sur le téléphone"
+ "„{name}“ aufs Handy holen": "Copier « {name} » sur le téléphone",
+ "Eigene Aufnahmen vom Camcorder: DVD-Video, DVD-VR oder AVCHD. Kopiergeschützte DVDs liest LiBurn nicht.": "Vos enregistrements de caméscope : DVD-Video, DVD-VR ou AVCHD. LiBurn ne lit pas les DVD protégés.",
+ "8-cm-Scheiben (Mini-DVD vom Camcorder) passen nur in Laufwerke mit Schublade und 8-cm-Mulde – nie in ein Slot-Laufwerk stecken.": "Les disques de 8 cm (mini-DVD de caméscope) ne vont que dans les lecteurs à tiroir avec emplacement 8 cm – jamais dans un lecteur à fente.",
+ "Stellen ohne Zeitangabe": "passages sans indication de temps"
 }

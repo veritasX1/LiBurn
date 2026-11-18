@@ -361,9 +361,9 @@ class Mmc(private val t: Transport) {
         }
     }
 
-    fun lesen(lba: Long, n: Int): ByteArray =
+    fun lesen(lba: Long, n: Int, zeitMs: Int = 30_000): ByteArray =
         t.befehl(byteArrayOf(0x28, 0, (lba shr 24).toByte(), (lba shr 16).toByte(), (lba shr 8).toByte(), lba.toByte(), 0,
-            (n shr 8).toByte(), n.toByte(), 0), Richtung.LESEN, n * 2048, zeitMs = 30_000)
+            (n shr 8).toByte(), n.toByte(), 0), Richtung.LESEN, n * 2048, zeitMs = zeitMs)
 
     /** Waits until the drive is ready again after an Immed command; [fortschritt] gets 0…1 or -1. */
     fun warten(fortschritt: (Float) -> Unit = {}, maxMs: Long = 30 * 60_000L) {

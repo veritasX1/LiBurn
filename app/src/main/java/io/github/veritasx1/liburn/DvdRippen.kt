@@ -40,8 +40,10 @@ object DvdRippen {
             }
         })
         val args = mutableListOf(VideoDvd.programm(c, "ffmpeg").path, "-hide_banner", "-y", "-fflags", "+genpts",
-            "-probesize", "20M", "-analyzeduration", "20M", "-f", "mpeg", "-i", "pipe:0", "-f", "ffmetadata", "-i", meta.path,
+            "-probesize", "20M", "-analyzeduration", "20M", "-f", t.format, "-i", "pipe:0", "-f", "ffmetadata", "-i", meta.path,
             "-map", "0:v:0", "-map", "0:a?", "-map_chapters", "1")
+        // AVCHD: the camera's date subtitles (PGS) stay in the MKV (MP4 cannot hold them)
+        if (format == RippFormat.VERLUSTFREI && t.format == "mpegts") args += listOf("-map", "0:s?")
         args += if (format == RippFormat.VERLUSTFREI) listOf("-c", "copy", "-f", "matroska")
         else listOf("-vf", "bwdif=mode=send_frame:deint=interlaced", "-c:v", "h264_mediacodec", "-b:v", "6M",
             "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-movflags", "+faststart", "-f", "mp4")
@@ -54,22 +56,31 @@ object DvdRippen {
         try {
             pr.outputStream.buffered(1 shl 20).use { aus ->
                 var fertig = 0L
+                // Michelle 18.11. (Olaf's AVCHD disc: input/output error from clip 18 on): a damaged stretch is not read
+                // block by block with long waits – after a few bad blocks the reader jumps ahead, further each time
+                // (16 sectors … 16 MB), and a good block makes the jump small again. What is left out is said.
+                var sprung = 16L
+                var schlechtInFolge = 0
+                fun zeitBei(index: Long) = if (t.sekunden > 0) t.sekunden * index / t.sektoren else -1.0
                 for ((start, n) in t.bereiche) {
                     var s = 0L
                     while (s < n) {
                         if (abbruch.get()) { pr.destroy(); throw Abgebrochen() }
                         val k = minOf(STUECK.toLong(), n - s).toInt()
-                        val d = try { mmc.lesen(start + s, k) } catch (e: ScsiFehler) { null }
-                        if (d != null) aus.write(d)
+                        val d = runCatching { mmc.lesen(start + s, k, 10_000) }.getOrNull()
+                        if (d != null) { aus.write(d); schlechtInFolge = 0; sprung = 16; s += k; fertig += k }
                         else {
-                            // block by block: what can be read stays, the rest is left out (FFmpeg finds the next pack)
-                            for (j in 0 until k) {
-                                val b = runCatching { mmc.lesen(start + s + j, 1) }.getOrNull()
-                                if (b != null) aus.write(b)
-                                else fehlstellen += if (t.sekunden > 0) t.sekunden * (fertig + j) / t.sektoren else (fertig + j).toDouble()
+                            val b = runCatching { mmc.lesen(start + s, 1, 8_000) }.getOrNull()
+                            if (b != null) { aus.write(b); schlechtInFolge = 0; s += 1; fertig += 1 }
+                            else {
+                                schlechtInFolge++
+                                val weg = if (schlechtInFolge >= 3) minOf(sprung, n - s) else 1L
+                                fehlstellen += zeitBei(fertig)
+                                android.util.Log.w("LiBurn", "Lesefehler Titel ${t.nummer} bei Sektor ${start + s}, überspringe $weg")
+                                if (schlechtInFolge >= 3) sprung = minOf(sprung * 2, 8192)
+                                s += weg; fertig += weg
                             }
                         }
-                        s += k; fertig += k
                         fortschritt(fertig.toFloat() / t.sektoren)
                     }
                 }
@@ -86,7 +97,7 @@ object DvdRippen {
         val datum = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date(t.datum.takeIf { it > 631_152_000_000L } ?: System.currentTimeMillis()))
         val sauber = { s: String -> s.replace(Regex("""[\\/:*?"<>|]+"""), "_").trim().take(60) }
         val werte = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, "$datum ${sauber(tr("Titel {n}", "n" to t.nummer))}.$endung")
+            put(MediaStore.Video.Media.DISPLAY_NAME, "$datum ${sauber(t.name.substringBeforeLast('.').ifBlank { tr("Titel {n}", "n" to t.nummer) })}.$endung")
             put(MediaStore.Video.Media.MIME_TYPE, if (endung == "mkv") "video/x-matroska" else "video/mp4")
             put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/LiBurn/" + sauber(dvdName.ifBlank { "DVD" }))
             put(MediaStore.Video.Media.IS_PENDING, 1)
@@ -106,7 +117,7 @@ object DvdRippen {
     /** A still for the list: the first picture of the title's first sectors (a few MB are enough). */
     fun vorschau(c: Context, mmc: Mmc, t: DvdTitel): android.graphics.Bitmap? = runCatching {
         val ziel = File(c.externalCacheDir ?: c.cacheDir, "vorschau-${t.nummer}.png").apply { delete() }
-        val pr = ProcessBuilder(VideoDvd.programm(c, "ffmpeg").path, "-hide_banner", "-y", "-f", "mpeg", "-i", "pipe:0",
+        val pr = ProcessBuilder(VideoDvd.programm(c, "ffmpeg").path, "-hide_banner", "-y", "-f", t.format, "-i", "pipe:0",
             "-frames:v", "1", "-vf", "scale=320:-2", "-loglevel", "error", ziel.path).start()
         runCatching {
             pr.outputStream.use { aus ->

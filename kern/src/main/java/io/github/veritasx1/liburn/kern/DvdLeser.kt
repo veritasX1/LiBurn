@@ -14,6 +14,9 @@ class DvdTitel(
     val bereiche: List<Pair<Long, Long>>,
     val datum: Long,
     val art: String,
+    /** FFmpeg's input format: „mpeg“ (DVD program stream) or „mpegts“ (AVCHD m2ts) */
+    val format: String = "mpeg",
+    val name: String = "",
 ) {
     val sektoren get() = bereiche.sumOf { it.second }
 }
@@ -21,7 +24,25 @@ class DvdTitel(
 class DvdLeser(private val udf: UdfLeser) {
 
     /** DVD-Video titles, or the DVD-VR recording, or nothing (no video disc). */
-    fun titel(): List<DvdTitel> = videoTitel() ?: vrTitel() ?: emptyList()
+    fun titel(): List<DvdTitel> = videoTitel() ?: avchdTitel() ?: vrTitel() ?: emptyList()
+
+    /**
+     * Michelle 18.11.: Olaf's camcorder disc is AVCHD (BDMV on a DVD, UDF 2.50) – each recording a stream file
+     * (BDMV/STREAM/nnnnn.m2ts, on some cameras PRIVATE/AVCHD/BDMV/STREAM/nnnnn.MTS); its length from the clip info
+     * (CLIPINF/nnnnn.clpi: presentation start/end at 45 kHz).
+     */
+    private fun avchdTitel(): List<DvdTitel>? {
+        val wurzel = listOf("BDMV", "PRIVATE/AVCHD/BDMV").firstNotNullOfOrNull { b -> udf.finden("$b/STREAM")?.let { b to it } } ?: return null
+        val (bdmv, strom) = wurzel
+        val clips = udf.kinder(strom).filter { it.name.substringAfterLast('.').lowercase() in setOf("m2ts", "mts") }.sortedBy { it.name }
+        return clips.mapIndexed { i, c ->
+            val basis = c.name.substringBeforeLast('.')
+            val sek = listOf("$bdmv/CLIPINF/$basis.clpi", "$bdmv/CLIPINF/$basis.CPI").firstNotNullOfOrNull { udf.finden(it) }
+                ?.let { runCatching { clipLaenge(udf.dateiLesen(it)) }.getOrNull() } ?: 0.0
+            val bereiche = c.extents.map { (s, n) -> s to (n + 2047) / 2048 }
+            DvdTitel(i + 1, sek, listOf(0.0), bereiche, c.zeit, "AVCHD", "mpegts", c.name)
+        }.takeIf { it.isNotEmpty() }
+    }
 
     private fun videoTitel(): List<DvdTitel>? {
         val vmg = udf.finden("VIDEO_TS/VIDEO_TS.IFO") ?: return null
@@ -102,6 +123,24 @@ class DvdLeser(private val udf: UdfLeser) {
     }
 
     companion object {
+        /** CLPI: SequenceInfo (address at byte 8) – the first STC sequence's presentation start and end (45 kHz). */
+        fun clipLaenge(d: ByteArray): Double {
+            val si = be32(d, 8).toInt()
+            var i = si + 4 + 1
+            val atc = d[i].toInt() and 0xFF; i++
+            var gesamt = 0.0
+            repeat(atc) {
+                i += 4
+                val stc = d[i].toInt() and 0xFF; i += 2
+                repeat(stc) {
+                    val start = be32(d, i + 6); val ende = be32(d, i + 10)
+                    gesamt += (ende - start).coerceAtLeast(0) / 45000.0
+                    i += 14
+                }
+            }
+            return gesamt
+        }
+
         fun be16(b: ByteArray, i: Int) = ((b[i].toInt() and 0xFF) shl 8) or (b[i + 1].toInt() and 0xFF)
         fun be32(b: ByteArray, i: Int): Long = (be16(b, i).toLong() shl 16) or be16(b, i + 2).toLong()
 

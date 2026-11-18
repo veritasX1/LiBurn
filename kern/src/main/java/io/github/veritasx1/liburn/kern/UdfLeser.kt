@@ -22,6 +22,9 @@ class UdfLeser(private val lesen: (Long, Int) -> ByteArray, private val letzterS
     private sealed class Karte {
         data class Physisch(val partition: Int) : Karte()
         data class Virtuell(val partition: Int) : Karte()
+        /** UDF 2.50 (AVCHD camcorders, Blu-ray): file entries and directories live in the metadata file's space – its
+         *  extents (in the physical partition) map a metadata block to a sector. */
+        data class Metadaten(val partition: Int, val datei: Long, val spiegel: Long) : Karte() { var extents: List<Pair<Long, Long>> = emptyList() }
     }
 
     val wurzel: Eintrag
@@ -53,11 +56,23 @@ class UdfLeser(private val lesen: (Long, Int) -> ByteArray, private val letzterS
             if (typ == 1) karten += Karte.Physisch(u16(l, p + 4))
             else if (typ == 2) {
                 val id = String(l, p + 5, 23, Charsets.US_ASCII).trimEnd('\u0000', ' ')
-                karten += if (id.startsWith("*UDF Virtual Partition")) Karte.Virtuell(u16(l, p + 38)) else Karte.Physisch(u16(l, p + 38))
+                karten += when {
+                    id.startsWith("*UDF Virtual Partition") -> Karte.Virtuell(u16(l, p + 38))
+                    id.startsWith("*UDF Metadata Partition") -> Karte.Metadaten(u16(l, p + 38), u32(l, p + 40), u32(l, p + 44))
+                    else -> Karte.Physisch(u16(l, p + 38))
+                }
             }
             p += len
         }
         if (karten.any { it is Karte.Virtuell }) vat = vatLesen()
+        for (k in karten.filterIsInstance<Karte.Metadaten>()) {
+            // the metadata file's entry lies in the physical partition (its mirror as a stand-in if the first is unreadable)
+            val start = partitionStart[k.partition] ?: 0
+            val fe = listOf(k.datei, k.spiegel).firstNotNullOfOrNull { lbn ->
+                runCatching { lesen(start + lbn, 1) }.getOrNull()?.takeIf { u16(it, 0) == 261 || u16(it, 0) == 266 }
+            } ?: throw java.io.IOException("UDF-Metadaten nicht lesbar")
+            k.extents = eintragAus(fe, karten.indexOfFirst { it is Karte.Physisch && it.partition == k.partition }.coerceAtLeast(0), "").extents
+        }
         val f = block(fsd.first, fsd.second)
         if (u16(f, 0) != 256) throw java.io.IOException("Kein UDF (File Set fehlt)")
         wurzel = eintrag("", u32(f, 404) to u16(f, 408))
@@ -67,6 +82,17 @@ class UdfLeser(private val lesen: (Long, Int) -> ByteArray, private val letzterS
     fun sektor(lbn: Long, ref: Int): Long = when (val k = karten.getOrNull(ref) ?: Karte.Physisch(0)) {
         is Karte.Physisch -> (partitionStart[k.partition] ?: 0) + lbn
         is Karte.Virtuell -> (partitionStart[k.partition] ?: 0) + (vat?.getOrNull(lbn.toInt()) ?: lbn)
+        is Karte.Metadaten -> {
+            var rest = lbn
+            var s = -1L
+            for ((sek, bytes) in k.extents) {
+                val n = (bytes + 2047) / 2048
+                if (rest < n) { s = sek + rest; break }
+                rest -= n
+            }
+            if (s < 0) throw java.io.IOException("UDF-Metadatenblock $lbn außerhalb")
+            s
+        }
     }
 
     private fun block(lbn: Long, ref: Int) = lesen(sektor(lbn, ref), 1)

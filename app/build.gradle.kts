@@ -19,8 +19,8 @@ android {
         applicationId = "io.github.veritasx1.liburn"
         minSdk = 29
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.6.0"
+        versionCode = 19
+        versionName = "0.6.1"
     }
 
     signingConfigs {
