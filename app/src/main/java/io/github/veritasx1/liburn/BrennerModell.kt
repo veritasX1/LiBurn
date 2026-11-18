@@ -469,6 +469,8 @@ class BrennerModell(private val context: Context) {
                     bv.pruefen(0, iso.bloecke, sha)
                 }
             }
+            // Michelle 18.11.: a run that failed left an empty .iso behind – the file made for it goes again
+            if (isoZiel != null && ergebnis.isFailure) runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, isoZiel) }
             haupt.post {
                 ordner.deleteRecursively()
                 BrennDienst.beenden(context)
@@ -626,6 +628,7 @@ class BrennerModell(private val context: Context) {
                     }
                 } ?: throw java.io.IOException(tr("Die Datei lässt sich nicht anlegen."))
             }.exceptionOrNull()
+            if (e != null) runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, ziel) }
             haupt.post {
                 vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = e == null,
                     ergebnis = if (e == null) tr("ISO-Datei gesichert.") else if (e is Abgebrochen) tr("Abgebrochen.") else tr("Sichern ging nicht: {grund}", "grund" to (e.message ?: "")))
