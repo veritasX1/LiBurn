@@ -114,7 +114,7 @@ fun DatenSeite(m: BrennerModell) {
 
             val opt = m.optionen
             Abschnitt(tr("Brennen"), fuss = if (opt.abschliessen) tr("Abgeschlossen läuft die Scheibe in jedem Laufwerk. Offen lässt sich später mehr dazubrennen.")
-                                           else tr("Offen lässt sich später mehr dazubrennen – manche alten Geräte lesen solche Scheiben nicht.")) {
+                                           else tr("Offen lässt sich später mehr dazubrennen – manche alten Geräte lesen solche Scheiben nicht.") + " " + sitzungsHinweis(md)) {
                 Zeile(tr("Tempo"), tempoText(opt.tempoKBs, md?.istCd != false), onClick = { tempoWahl = true })
                 SchalterZeile(tr("Scheibe abschließen"), opt.abschliessen) { m.optionen = opt.copy(abschliessen = it) }
                 SchalterZeile(tr("Danach prüfen"), opt.pruefen, trenner = false) { m.optionen = opt.copy(pruefen = it) }

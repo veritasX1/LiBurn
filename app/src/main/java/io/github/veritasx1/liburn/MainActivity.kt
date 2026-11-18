@@ -60,11 +60,23 @@ class MainActivity : ComponentActivity() {
             }
         }
         modell.suchen()
+        geteilt(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) modell.suchen()
+        geteilt(intent)
+    }
+
+    /** Card 3134a49e: what was shared to LiBurn (one or several items). */
+    private fun geteilt(i: Intent) {
+        val uris = when (i.action) {
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, android.net.Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(i, Intent.EXTRA_STREAM, android.net.Uri::class.java).orEmpty()
+            else -> return
+        }
+        if (uris.isNotEmpty()) modell.teilen(uris)
     }
 
     override fun onResume() {

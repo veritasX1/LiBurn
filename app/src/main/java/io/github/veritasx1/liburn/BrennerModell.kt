@@ -19,6 +19,7 @@ import io.github.veritasx1.liburn.kern.Beobachter
 import io.github.veritasx1.liburn.kern.Brenner
 import io.github.veritasx1.liburn.kern.Brennvorgang
 import io.github.veritasx1.liburn.kern.IsoBild
+import io.github.veritasx1.liburn.kern.Ordner
 import io.github.veritasx1.liburn.kern.Phase
 import io.github.veritasx1.liburn.kern.Zustand
 import io.github.veritasx1.liburn.kern.Faehigkeiten
@@ -42,7 +43,7 @@ sealed interface Lage {
 
 data class Arbeit(val titel: String, val fortschritt: Float, val seit: Long = SystemClock.elapsedRealtime())
 
-enum class Seite { START, DATEN, VORGANG }
+enum class Seite { START, DATEN, VORGANG, TEILEN, KORB }
 
 /** A burn (or saving an ISO file) under way: its phase, how far, since when – and in the end the result. */
 data class Vorgang(
@@ -76,6 +77,12 @@ class BrennerModell(private val context: Context) {
         private set
     var seite by mutableStateOf(Seite.START)
     val projekt = DatenProjekt()
+    /** Card 3134a49e: the basket, and what was just shared to LiBurn. */
+    val korb = Brennkorb(context)
+    val geteilt = androidx.compose.runtime.mutableStateListOf<Wahl>()
+    /** Copying shared items into the basket: 0…1, null when nothing is copied. */
+    var korbKopie by mutableStateOf<Float?>(null)
+        private set
     var vorgang by mutableStateOf<Vorgang?>(null)
         private set
     var tempi by mutableStateOf<List<Int>>(emptyList())
@@ -207,29 +214,101 @@ class BrennerModell(private val context: Context) {
     }
 
     fun datenBrennen() {
-        val name = projekt.name.ifBlank { tr("Daten") }
-        val neu = projekt.wurzel()
-        brennen(tr("„{name}“ brennen", "name" to name)) { b, m, bv ->
-            val start = bv.startAdresse(m)
-            // a further session: the files already on the disc stay visible (B2 point 3)
-            val wurzel = if (m.zustand == Zustand.ANGEFANGEN && m.profil !in setOf(0x1A, 0x13, 0x12)) {
-                val alt = b.mmc.letzteSitzungStart()?.let { s -> runCatching { AlteSitzung.lesen({ l, n -> b.mmc.lesen(l, n) }, s) }.getOrNull() }
-                if (alt != null) AlteSitzung.zusammenfuehren(alt, neu) else neu
-            } else neu
+        val opt = optionen
+        datenBrennen(projekt.wurzel(), projekt.name.ifBlank { tr("Daten") }, opt.abschliessen, opt.pruefen) {}
+    }
+
+    /** A data image of [neu] onto the disc. Not closed: on a disc with something on it a further session (CD, DVD-R,
+     *  DVD+R) or – overwritable discs – added behind the old file system; the old files stay visible (B2, B6). */
+    private fun datenBrennen(neu: Ordner, name: String, abschliessen: Boolean, pruefen: Boolean, nachErfolg: () -> Unit) {
+        brennen(tr("„{name}“ brennen", "name" to name), abschliessen, pruefen, nachErfolg) { b, m, bv ->
+            val rw = m.profil in setOf(0x1A, 0x13, 0x12)
+            val anhaengen = !abschliessen && m.zustand != Zustand.LEER
+            val start = bv.startAdresse(m, anhaengen = anhaengen && rw)
+            val altStart = when {
+                rw && start > 0 -> 0L
+                !rw && m.zustand == Zustand.ANGEFANGEN -> b.mmc.letzteSitzungStart()
+                else -> null
+            }
+            val alt = altStart?.let { s -> runCatching { AlteSitzung.lesen({ l, n -> b.mmc.lesen(l, n) }, s) }.getOrNull() }
+            val wurzel = if (alt != null) AlteSitzung.zusammenfuehren(alt, neu) else neu
             val iso = IsoBild(wurzel, name, startLba = start, polster = if (m.istCd) 150 else 0)
             start to Abbild(iso.bloecke) { iso.schreiben(it) }
+        }
+    }
+
+    // ---------- B6: share → LiBurn, the basket ----------
+
+    fun teilen(uris: List<Uri>) {
+        geteilt.clear()
+        seite = Seite.TEILEN
+        leser.execute {
+            val w = uris.mapNotNull { runCatching { Quellen.datei(context, it) }.getOrNull() }
+            haupt.post { geteilt += w }
+        }
+    }
+
+    /** „Jetzt brennen (bleibt offen)“ straight from the share (its permission lasts while LiBurn is open). */
+    fun geteiltBrennen() {
+        val o = Ordner("", System.currentTimeMillis(), geteilt.map { it.eintrag }.toMutableList())
+        datenBrennen(o, tr("Geteilt"), abschliessen = false, pruefen = true) { geteilt.clear() }
+    }
+
+    fun geteiltInDenKorb() {
+        val welche = geteilt.toList()
+        val gesamt = welche.sumOf { it.groesse }.coerceAtLeast(1)
+        korbKopie = 0f
+        leser.execute {
+            var fertig = 0L
+            val fehler = mutableListOf<String>()
+            for (w in welche) {
+                runCatching {
+                    val e = korb.aufnehmen(context, w.uri, w.name) { n -> val f = (fertig + n).toFloat() / gesamt; haupt.post { korbKopie = f } }
+                    haupt.post { korb.dazu(e) }
+                    fertig += w.groesse
+                }.onFailure { fehler += w.name }
+            }
+            haupt.post {
+                korbKopie = null
+                geteilt.clear()
+                meldung = if (fehler.isEmpty()) tr("Im Brennkorb.") else tr("Nicht übernommen: {namen}", "namen" to fehler.joinToString(", "))
+                seite = Seite.KORB
+            }
+        }
+    }
+
+    fun korbBrennen() {
+        val welche = korb.eintraege.toList()
+        datenBrennen(korb.wurzel(welche), tr("Brennkorb"), abschliessen = false, pruefen = true) { korb.gebrannt(welche) }
+    }
+
+    /** Close an open disc (card 3134a49e: „später Abschließen“). */
+    fun scheibeAbschliessen() {
+        val b = brenner ?: return
+        val m = medium ?: return
+        abbruch.set(false)
+        vorgang = Vorgang(tr("Scheibe abschließen"), Phase.ABSCHLIESSEN)
+        seite = Seite.VORGANG
+        faden.execute {
+            val e = runCatching { Brennvorgang(b.mmc, beobachter(), abbruch).abschliessen(m) }.exceptionOrNull()
+            haupt.post {
+                vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = e == null,
+                    ergebnis = if (e == null) tr("Abgeschlossen – die Scheibe läuft jetzt in jedem Laufwerk.") else tr("Abschließen ging nicht: {grund}", "grund" to tr(e.message ?: "")))
+                mediumPruefen()
+            }
         }
     }
 
     fun isoBrennen(uri: Uri) {
         val iso = runCatching { Quellen.isoAbbild(context, uri) }.getOrNull()
         if (iso == null) { meldung = tr("Die ISO-Datei lässt sich nicht lesen."); return }
-        brennen(tr("„{name}“ brennen", "name" to iso.first)) { _, m, bv -> bv.startAdresse(m) to iso.second }
+        brennen(tr("„{name}“ brennen", "name" to iso.first), optionen.abschliessen, optionen.pruefen) { _, m, bv -> bv.startAdresse(m) to iso.second }
     }
 
-    private fun brennen(titel: String, abbildMachen: (Brenner, Medium, Brennvorgang) -> Pair<Long, Abbild>) {
+    private fun brennen(titel: String, abschliessen: Boolean, pruefen: Boolean, nachErfolg: () -> Unit = {},
+                        abbildMachen: (Brenner, Medium, Brennvorgang) -> Pair<Long, Abbild>) {
         val b = brenner ?: return
-        val opt = optionen
+        val opt = optionen.copy(abschliessen = abschliessen, pruefen = pruefen)
         abbruch.set(false)
         vorgang = Vorgang(titel)
         seite = Seite.VORGANG
@@ -242,6 +321,7 @@ class BrennerModell(private val context: Context) {
                 if (opt.pruefen) bv.pruefen(start, abbild.bloecke, sha) else null
             }
             haupt.post {
+                if (ergebnis.isSuccess && ergebnis.getOrNull() != false) nachErfolg()
                 vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = ergebnis.isSuccess && ergebnis.getOrNull() != false,
                     ergebnis = ergebnis.fold(
                         { ok -> when (ok) { true -> tr("Gebrannt und geprüft – alles stimmt."); false -> tr("Gebrannt, aber beim Prüfen weicht etwas ab. Die Scheibe besser nicht verwenden."); null -> tr("Gebrannt.") } },

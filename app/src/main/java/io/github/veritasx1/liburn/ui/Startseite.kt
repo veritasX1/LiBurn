@@ -63,6 +63,8 @@ fun App(m: BrennerModell, bildschirmAn: (Boolean) -> Unit) {
         Seite.START -> Startseite(m)
         Seite.DATEN -> DatenSeite(m)
         Seite.VORGANG -> if (m.vorgang != null) VorgangSeite(m) else Startseite(m)
+        Seite.TEILEN -> TeilenSeite(m)
+        Seite.KORB -> KorbSeite(m)
     }
 }
 
@@ -70,6 +72,7 @@ fun App(m: BrennerModell, bildschirmAn: (Boolean) -> Unit) {
 fun Startseite(m: BrennerModell) {
     val p = palette()
     var loeschFrage by remember { mutableStateOf(false) }
+    var abschliessenFrage by remember { mutableStateOf(false) }
 
     // Every 2 s: what is inserted (the drive tells no one when a disc goes in)
     LaunchedEffect(m.lage) {
@@ -101,18 +104,22 @@ fun Startseite(m: BrennerModell) {
                     Zeile(tr("Der Brenner antwortet nicht"))
                     Zeile(tr("Erneut versuchen"), farbe = p.blue, trenner = false) { m.suchen() }
                 }
-                Lage.Bereit -> Bereit(m) { loeschFrage = true }
+                Lage.Bereit -> Bereit(m, { loeschFrage = true }) { abschliessenFrage = true }
             }
         }
         LoeschBlatt(loeschFrage, m.medium, { loeschFrage = false }) { schnell ->
             loeschFrage = false
             m.loeschen(schnell)
         }
+        // card 3134a49e: close an open disc later
+        if (abschliessenFrage) BestaetigungsBlatt(tr("Scheibe abschließen?"),
+            tr("Danach lässt sich nichts mehr dazubrennen. Dafür liest jedes Laufwerk die Scheibe, auch alte CD- und DVD-Spieler."),
+            tr("Abschließen"), tr("Abbrechen"), { abschliessenFrage = false }) { abschliessenFrage = false; m.scheibeAbschliessen() }
     }
 }
 
 @Composable
-private fun Bereit(m: BrennerModell, loeschen: () -> Unit) {
+private fun Bereit(m: BrennerModell, loeschen: () -> Unit, abschliessen: () -> Unit) {
     val p = palette()
     val lw = m.laufwerk ?: return
     Abschnitt(tr("Brenner")) {
@@ -149,6 +156,7 @@ private fun Bereit(m: BrennerModell, loeschen: () -> Unit) {
     val iso = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(m::isoBrennen) }
     Abschnitt(tr("Brennen")) {
         Zeile(tr("Daten-CD oder -DVD …"), farbe = p.blue, aktiv = m.arbeit == null) { m.seite = Seite.DATEN }
+        Zeile(tr("Brennkorb"), if (m.korb.eintraege.isEmpty()) tr("leer") else "${m.korb.eintraege.size} · ${groesse(m.korb.groesse)}") { m.seite = Seite.KORB }
         Zeile(tr("ISO-Datei brennen …"), farbe = p.blue, aktiv = m.arbeit == null && md != null, trenner = false) {
             iso.launch(arrayOf("application/x-iso9660-image", "application/octet-stream", "*/*"))
         }
@@ -156,8 +164,11 @@ private fun Bereit(m: BrennerModell, loeschen: () -> Unit) {
 
     Abschnitt(null, fuss = m.meldung) {
         val arbeitet = m.arbeit != null
-        Zeile(tr("Auswerfen"), farbe = p.blue, aktiv = !arbeitet, trenner = m.kannEinziehen || md?.kannLoeschen == true) { m.auswerfen() }
-        if (m.kannEinziehen) Zeile(tr("Einziehen"), farbe = p.blue, aktiv = !arbeitet, trenner = md?.kannLoeschen == true) { m.einziehen() }
+        val danach = md != null && (md.kannLoeschen || md.zustand == Zustand.ANGEFANGEN && md.profil !in setOf(0x1A, 0x13, 0x12))
+        Zeile(tr("Auswerfen"), farbe = p.blue, aktiv = !arbeitet, trenner = m.kannEinziehen || danach) { m.auswerfen() }
+        if (m.kannEinziehen) Zeile(tr("Einziehen"), farbe = p.blue, aktiv = !arbeitet, trenner = danach) { m.einziehen() }
+        val offen = md != null && md.zustand == Zustand.ANGEFANGEN && md.profil !in setOf(0x1A, 0x13, 0x12)
+        if (offen) Zeile(tr("Abschließen …"), farbe = p.blue, aktiv = !arbeitet, trenner = md?.kannLoeschen == true) { abschliessen() }
         if (md?.kannLoeschen == true) Zeile(tr("Löschen …"), farbe = p.red, aktiv = !arbeitet, trenner = false, onClick = loeschen)
     }
 }
@@ -187,7 +198,7 @@ private fun MediumZeilen(md: Medium) {
     })
     Zeile(tr("Zustand"), when (md.zustand) {
         Zustand.LEER -> tr("Leer")
-        Zustand.ANGEFANGEN -> tr("Angefangen (weitere Sitzung möglich)")
+        Zustand.ANGEFANGEN -> if (md.sitzungen > 0) tr("Offen · {n} Sitzungen", "n" to md.sitzungen) else tr("Offen")
         Zustand.ABGESCHLOSSEN -> tr("Abgeschlossen")
         Zustand.ANDERS -> tr("Unbekannt")
     })

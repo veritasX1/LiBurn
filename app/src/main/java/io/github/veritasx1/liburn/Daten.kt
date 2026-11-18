@@ -17,7 +17,7 @@ import java.security.MessageDigest
 
 /** Card 8338b35e point 1: what goes onto the data disc – files and folders from the system's file picker (no storage
  *  permission), each already read into the tree the image is made from. */
-class Wahl(val name: String, val ordner: Boolean, val groesse: Long, val anzahl: Int, val eintrag: Eintrag)
+class Wahl(val name: String, val ordner: Boolean, val groesse: Long, val anzahl: Int, val eintrag: Eintrag, val uri: Uri = Uri.EMPTY)
 
 class DatenProjekt {
     val eintraege = mutableStateListOf<Wahl>()
@@ -48,7 +48,7 @@ object Quellen {
         if (groesse < 0) return null
         val geaendert = DocumentFile.fromSingleUri(c, uri)?.lastModified()?.takeIf { it > 0 } ?: System.currentTimeMillis()
         val d = Datei(name, groesse, geaendert, { c.contentResolver.openInputStream(uri) ?: throw java.io.IOException("„$name“ lässt sich nicht öffnen") })
-        return Wahl(name, false, groesse, 1, d)
+        return Wahl(name, false, groesse, 1, d, uri)
     }
 
     /** A whole folder with everything inside (tree URI). */
