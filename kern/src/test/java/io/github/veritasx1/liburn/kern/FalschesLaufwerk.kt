@@ -203,9 +203,13 @@ class FalschesLaufwerk : Rohr {
             0x28 -> {
                 val lba = u32(cdb, 2)
                 val n = ((cdb[7].toInt() and 0xFF) shl 8) or (cdb[8].toInt() and 0xFF)
-                val out = java.io.ByteArrayOutputStream()
-                for (i in 0 until n) out.write(scheibe[lba + i] ?: ByteArray(2048))
-                antwort = out.toByteArray()
+                // like a real drive: behind what was written there is nothing to read
+                if ((0 until n).any { lba + it >= nwa && scheibe[lba + it] == null }) fehler(5, 0x21, 0)
+                else {
+                    val out = java.io.ByteArrayOutputStream()
+                    for (i in 0 until n) out.write(scheibe[lba + i] ?: ByteArray(2048))
+                    antwort = out.toByteArray()
+                }
             }
             0x5A -> antwort = if ((cdb[2].toInt() and 0x3F) == 0x2A)
                 ByteArray(8 + 30).also { it[1] = 36; it[8] = 0x2A; it[9] = 28; it[8 + 6] = (ladeArt shl 5).toByte() }
