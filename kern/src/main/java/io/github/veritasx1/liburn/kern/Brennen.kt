@@ -154,12 +154,14 @@ class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = ob
         leeren()
 
         beobachter.phase(Phase.ABSCHLIESSEN)
-        mmc.synchronisieren()
+        // Michelle 18.11.: 7 minutes without a sign – the drive's own progress if it says it (sense data)
+        val zeige: (Float) -> Unit = { f -> if (f >= 0) beobachter.fortschritt((f * 1000).toLong(), 1000) }
+        mmc.synchronisieren(zeige)
         when (profil) {
-            0x09, 0x0A -> { mmc.schliessen(1, spur); mmc.schliessen(2) }
-            0x11, 0x14, 0x15 -> if (!abschliessen) { mmc.schliessen(1, spur); mmc.schliessen(2) }   // DAO closes by itself
-            0x1B, 0x2B -> { mmc.schliessen(1, spur); mmc.schliessen(if (abschliessen) 6 else 2) }
-            0x1A -> runCatching { mmc.schliessen(2) }                                              // stops background formatting
+            0x09, 0x0A -> { mmc.schliessen(1, spur, fortschritt = zeige); mmc.schliessen(2, fortschritt = zeige) }
+            0x11, 0x14, 0x15 -> if (!abschliessen) { mmc.schliessen(1, spur, fortschritt = zeige); mmc.schliessen(2, fortschritt = zeige) }   // DAO closes by itself
+            0x1B, 0x2B -> { mmc.schliessen(1, spur, fortschritt = zeige); mmc.schliessen(if (abschliessen) 6 else 2, fortschritt = zeige) }
+            0x1A -> runCatching { mmc.schliessen(2, fortschritt = zeige) }                                              // stops background formatting
         }
         if (abschliessen && profil in setOf(0x09, 0x0A, 0x11, 0x14, 0x15, 0x1B, 0x2B) && mmc.discInfo()?.status != 2)
             throw IllegalStateException(NICHT_ABGESCHLOSSEN)

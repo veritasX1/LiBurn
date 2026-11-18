@@ -379,7 +379,7 @@ class Mmc(private val t: Transport) {
 
     /** Immed first (the drive answers at once, we ask until it is ready); a drive that does not take Immed there answers
      *  5/24/00 – then the same without (Michelle 18.11.: the VW-BN1 refused at „Abschließen“ this way). */
-    private fun mitOderOhneImmed(mit: ByteArray, ohne: ByteArray) {
+    private fun mitOderOhneImmed(mit: ByteArray, ohne: ByteArray, fortschritt: (Float) -> Unit = {}) {
         try {
             t.befehl(mit, zeitMs = 600_000)
         } catch (e: ScsiFehler) {
@@ -392,16 +392,17 @@ class Mmc(private val t: Transport) {
                 else -> throw e
             }
         }
-        warten()
+        warten(fortschritt)
     }
 
-    fun synchronisieren() = mitOderOhneImmed(byteArrayOf(0x35, 0x02, 0, 0, 0, 0, 0, 0, 0, 0), byteArrayOf(0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    fun synchronisieren(fortschritt: (Float) -> Unit = {}) =
+        mitOderOhneImmed(byteArrayOf(0x35, 0x02, 0, 0, 0, 0, 0, 0, 0, 0), byteArrayOf(0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0), fortschritt)
 
     /** CLOSE TRACK/SESSION: [funktion] 1 track, 2 session (CD: finalises when the write page says no next session),
      *  6 finalise a DVD+R. */
-    fun schliessen(funktion: Int, spur: Int = 0) = mitOderOhneImmed(
+    fun schliessen(funktion: Int, spur: Int = 0, fortschritt: (Float) -> Unit = {}) = mitOderOhneImmed(
         byteArrayOf(0x5B, 0x01, funktion.toByte(), 0, (spur shr 8).toByte(), spur.toByte(), 0, 0, 0, 0),
-        byteArrayOf(0x5B, 0x00, funktion.toByte(), 0, (spur shr 8).toByte(), spur.toByte(), 0, 0, 0, 0))
+        byteArrayOf(0x5B, 0x00, funktion.toByte(), 0, (spur shr 8).toByte(), spur.toByte(), 0, 0, 0, 0), fortschritt)
 
     /** RESERVE TRACK for disc-at-once on DVD-R: the track's exact size. */
     fun spurReservieren(bloecke: Long) {
