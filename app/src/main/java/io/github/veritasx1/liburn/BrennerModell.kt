@@ -437,22 +437,6 @@ class BrennerModell(private val context: Context) {
         vorgang = vorgang?.copy(titel = tr("Scheibe abschließen"))
     }
 
-    fun scheibeAbschliessen() {
-        val b = brenner ?: return
-        val m = medium ?: return
-        abbruch.set(false)
-        vorgang = Vorgang(tr("Scheibe abschließen"), Phase.ABSCHLIESSEN)
-        seite = Seite.VORGANG
-        faden.execute {
-            val e = runCatching { Brennvorgang(b.mmc, beobachter(), abbruch).abschliessen(m) }.exceptionOrNull()
-            haupt.post {
-                vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = e == null,
-                    ergebnis = if (e == null) tr("Abgeschlossen – die Scheibe läuft jetzt in jedem Laufwerk.") else tr("Abschließen ging nicht: {grund}", "grund" to tr(e.message ?: "")))
-                mediumPruefen()
-            }
-        }
-    }
-
     fun isoBrennen(uri: Uri) {
         val iso = runCatching { Quellen.isoAbbild(context, uri) }.getOrNull()
         if (iso == null) { meldung = tr("Die ISO-Datei lässt sich nicht lesen."); return }
