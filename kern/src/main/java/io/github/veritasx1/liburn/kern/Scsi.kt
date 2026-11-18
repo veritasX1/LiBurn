@@ -100,7 +100,7 @@ class BulkOnly(private val rohr: Rohr, private val lun: Int = 0) : Transport {
         val r = roh(cdb, richtung, laenge, daten, zeitMs)
         if (r.status == 1) {
             val s = senseHolen()
-            Protokoll.melden("SCSI %s → %s".format(cdb.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }, s ?: "ohne Sense"))
+            if (cdb[0].toInt() != 0x00) Protokoll.melden("SCSI %s → %s".format(cdb.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }, s ?: "ohne Sense"))
             throw ScsiFehler(s, s?.klartext ?: "Das Laufwerk meldet einen Fehler (Befehl %02X).".format(cdb[0].toInt() and 0xFF))
         }
         return r.daten

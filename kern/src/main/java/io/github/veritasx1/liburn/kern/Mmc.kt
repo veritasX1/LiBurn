@@ -236,7 +236,9 @@ class Mmc(private val t: Transport) {
             Zustand.LEER -> 0L
             else -> runCatching { kapazitaet() }.getOrDefault(0L)
         }
-        val toc = if (di.zustand != Zustand.LEER) runCatching { inhaltsverzeichnis() }.getOrNull() else null
+        // a TOC exists only once a session is closed (on an open first session READ TOC answers 5/24 – no error)
+        val hatToc = di.zustand == Zustand.ABGESCHLOSSEN || di.sitzungen > 1 || di.zustand == Zustand.ANGEFANGEN && di.letzteSitzung == 0
+        val toc = if (hatToc) runCatching { inhaltsverzeichnis() }.getOrNull() else null
         val atip = if (k.aktuellesProfil == 0x08) atipRw() else null
         val audio = toc?.spuren?.filter { it.audio }.orEmpty()
         return Medium(k.aktuellesProfil, di.zustand, di.loeschbar, frei, belegt, di.sitzungen, di.letzteSpurLetzteSitzung,

@@ -60,9 +60,11 @@ class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = ob
         if (m.profil !in setOf(0x09, 0x0A, 0x11, 0x14, 0x15, 0x1B, 0x2B)) return false
         val di = mmc.discInfo() ?: return false
         if (di.status != 1 || di.letzteSitzung != 1) return false            // last session incomplete?
-        val s = mmc.spurInfo(di.letzteSpurLetzteSitzung) ?: return false
-        val nwa = s.naechsteAdresse ?: return false
-        if (s.leer || nwa <= s.start) return false                           // nothing written in it
+        // the incomplete track: written in (not blank), still with a next writable address – the invisible one behind it
+        // is blank (Michelle 18.11.: track 2 was the invisible one, track 1 the half-written)
+        val s = (di.ersteSpurLetzteSitzung..di.letzteSpurLetzteSitzung).mapNotNull { runCatching { mmc.spurInfo(it) }.getOrNull() }
+            .lastOrNull { !it.leer && it.naechsteAdresse != null && it.naechsteAdresse > it.start } ?: return false
+        val nwa = s.naechsteAdresse!!
         Protokoll.melden("offene Spur ${s.spur} (Start ${s.start}, NWA $nwa) wird geschlossen")
         if (m.istCd) mmc.schreibParameter(1, offenLassen = true, dvd = false)
         else if (m.profil in setOf(0x11, 0x14, 0x15)) mmc.schreibParameter(0, offenLassen = true, dvd = true, festesPaket = true)
@@ -102,6 +104,9 @@ class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = ob
             }
         }
 
+        // Michelle 18.11. (VW-BN1 log): the track written into is the invisible one *before* writing – once written, the drive
+        // reports a new invisible track behind it, and CLOSE TRACK on that one is refused (5/24/00)
+        val spur = runCatching { mmc.discInfo()?.letzteSpurLetzteSitzung ?: 1 }.getOrDefault(1)
         beobachter.phase(Phase.BRENNEN)
         // adding to an overwritable disc: the new descriptors (image blocks 16–18) are copied to 16–18 at the end
         val ueberschreibbar = profil in setOf(0x1A, 0x13, 0x12)
@@ -148,7 +153,6 @@ class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = ob
 
         beobachter.phase(Phase.ABSCHLIESSEN)
         mmc.synchronisieren()
-        val spur = runCatching { mmc.discInfo()?.letzteSpurLetzteSitzung ?: 1 }.getOrDefault(1)
         when (profil) {
             0x09, 0x0A -> { mmc.schliessen(1, spur); mmc.schliessen(2) }
             0x11, 0x14, 0x15 -> if (!abschliessen) { mmc.schliessen(1, spur); mmc.schliessen(2) }   // DAO closes by itself

@@ -46,6 +46,12 @@ class FalschesLaufwerk : Rohr {
     var keinImmed = false
     /** state of the last session: 0 empty, 1 incomplete, 3 complete */
     var letzteSitzung = 0
+    /** tracks like the VW-BN1 (MMC): the first and last track of the last session; once written into, the invisible track
+     *  becomes the incomplete one and a new invisible track follows (Michelle 18.11.) */
+    var ersteSpur = 1
+    var letzteSpur = 1
+    var offeneSpur: Int? = null
+    var spurStart = 0L
     var audioModus = false
     /** blocks by LBA with their own size (lead-in 96, audio 2352, data 2048) */
     val roh = HashMap<Long, ByteArray>()
@@ -142,6 +148,9 @@ class FalschesLaufwerk : Rohr {
                 nwa = maxOf(nwa, ausLba + ausAnzahl.coerceAtLeast(1).toLong().let { if (g == 2048) (d.size / 2048).toLong() else it })
                 if (discStatus == 0) discStatus = 1
                 letzteSitzung = 1
+                if (offeneSpur == null && profil in setOf(0x09, 0x0A, 0x11, 0x14, 0x1B, 0x2B) && schreibart != 2) {
+                    offeneSpur = letzteSpur; letzteSpur++; spurStart = ausLba
+                }
             }
             0x55 -> {
                 val s = 8 + (((d[6].toInt() and 0xFF) shl 8) or (d[7].toInt() and 0xFF))
@@ -190,14 +199,21 @@ class FalschesLaufwerk : Rohr {
             0x51 -> if (profil == 0) fehler(2, 0x3A, 0) else antwort = ByteArray(34).also {
                 it[1] = 32
                 it[2] = ((if (loeschbar) 0x10 else 0) or (letzteSitzung shl 2) or discStatus).toByte()
-                it[3] = 1; it[4] = 1; it[5] = 1; it[6] = 1
+                it[3] = 1; it[4] = 1; it[5] = ersteSpur.toByte(); it[6] = letzteSpur.toByte()
                 it[17] = 97; it[18] = 26; it[19] = 66           // ATIP lead-in start 97:26:66 = LBA −11634
             }
-            0x52 -> antwort = ByteArray(36).also {
-                it[2] = 1
-                it[6] = if (discStatus == 0) 0x40 else 0
-                it[7] = 1
-                ByteBuffer.wrap(it).putInt(12, nwa.toInt()).putInt(16, frei.toInt()).putInt(24, frei.toInt())
+            0x52 -> {
+                val nr = u32(cdb, 2).toInt()
+                antwort = ByteArray(36).also {
+                    it[2] = nr.toByte()
+                    val offen = nr == offeneSpur
+                    // the written, incomplete track; else the invisible (blank) one – or, for DAO/overwritable, the one track
+                    val leer = !offen && (discStatus == 0 || offeneSpur != null || nr == letzteSpur && letzteSpur > ersteSpur)
+                    it[6] = if (leer && !(offeneSpur == null && discStatus != 0 && nr < letzteSpur)) 0x40 else 0
+                    it[7] = 1
+                    ByteBuffer.wrap(it).putInt(8, (if (offen) spurStart else nwa).toInt()).putInt(12, nwa.toInt())
+                        .putInt(16, frei.toInt()).putInt(24, frei.toInt())
+                }
             }
             0x2A -> if (vollJede > 0 && ++schreibZaehler % vollJede == 0) fehler(2, 0x04, 0x08)
             0x28 -> {
@@ -216,8 +232,13 @@ class FalschesLaufwerk : Rohr {
             else ByteArray(8 + 52).also { it[1] = (6 + 52).toByte(); it[8] = 0x85.toByte(); it[9] = 50 }
             0x35 -> if (keinImmed && (cdb[1].toInt() and 0x02) != 0) fehler(5, 0x24, 0)
             0x55, 0xBB, 0x5D -> Unit
-            0x5B -> if (keinImmed && (cdb[1].toInt() and 0x01) != 0) fehler(5, 0x24, 0) else {
+            0x5B -> if (keinImmed && (cdb[1].toInt() and 0x01) != 0) fehler(5, 0x24, 0)
+            // like the VW-BN1: CLOSE TRACK only on the incomplete track
+            else if ((cdb[2].toInt() and 0x07) == 1 && offeneSpur != null && (((cdb[4].toInt() and 0xFF) shl 8) or (cdb[5].toInt() and 0xFF)) != offeneSpur) fehler(5, 0x24, 0)
+            else {
                 val f = cdb[2].toInt() and 0x07
+                if (f == 1) offeneSpur = null
+                if (f == 2) { ersteSpur = letzteSpur }
                 if (f == 2) letzteSitzung = 0
                 geschlossen += f
                 if (f == 2) discStatus = if (mehrsitzungOffen) 1 else 2
@@ -233,7 +254,7 @@ class FalschesLaufwerk : Rohr {
                 ByteBuffer.wrap(it).putInt(8 + 12, 22_160).putInt(8 + 16 + 12, 11_080)
             }
             0x43 -> when (cdb[2].toInt() and 0x0F) {
-                0 -> antwort = toc()
+                0 -> if (letzteSitzung == 1 && ersteSpur == 1 && discStatus != 2) fehler(5, 0x24, 0) else antwort = toc()
                 5 -> antwort = cdText()
                 4 -> if (atip == null) fehler(5, 0x24, 0) else antwort = ByteArray(28).also { it[1] = 26; it[6] = if (atip == true) 0x40 else 0 }
                 else -> antwort = ByteArray(12).also { ByteBuffer.wrap(it).putInt(8, sitzungStart.toInt()) }
