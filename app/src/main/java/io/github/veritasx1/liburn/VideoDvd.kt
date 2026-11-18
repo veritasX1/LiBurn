@@ -3,7 +3,6 @@ package io.github.veritasx1.liburn
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import android.os.Process
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,21 +86,23 @@ object VideoDvd {
 
     fun programm(c: Context, name: String) = File(c.applicationInfo.nativeLibraryDir, "lib$name.so")
 
-    /** A content URI as a path the native program can open: the app's open descriptor seen from outside
-     *  (/proc/<pid>/fd/<n>, the same user may read it). Keep the returned descriptor open while the program runs. */
-    fun pfad(c: Context, uri: Uri): Pair<String, ParcelFileDescriptor> {
+    /** A content URI for the native program (Michelle 18.11.: FFmpeg may not open another process's /proc/<pid>/fd/<n>):
+     *  the app opens it itself – /proc/self/fd/<n> in its own process – and hands it to the program as its standard input,
+     *  which FFmpeg reads as „fd:“ (a real file, so it can seek: MP4 with the index at the end works). Keep the returned
+     *  descriptor open while the program runs. */
+    fun eingabe(c: Context, uri: Uri): Pair<File, ParcelFileDescriptor> {
         val fd = c.contentResolver.openFileDescriptor(uri, "r") ?: throw java.io.IOException(tr("Das Video lässt sich nicht öffnen."))
-        return "/proc/${Process.myPid()}/fd/${fd.fd}" to fd
+        return File("/proc/self/fd/${fd.fd}") to fd
     }
 
     /** `ffmpeg -i` without output: FFmpeg prints what it found (and ends with an error that there is no output). */
     fun pruefen(c: Context, uri: Uri): ClipInfo {
-        val (p, fd) = pfad(c, uri)
+        val (ein, fd) = eingabe(c, uri)
         fd.use {
-            val pr = ProcessBuilder(programm(c, "ffmpeg").path, "-hide_banner", "-nostdin", "-i", p).redirectErrorStream(true).start()
+            val pr = ProcessBuilder(programm(c, "ffmpeg").path, "-hide_banner", "-i", "fd:").redirectInput(ein).redirectErrorStream(true).start()
             val text = pr.inputStream.bufferedReader().readText()
             pr.waitFor()
-            return lesen(text)
+            return runCatching { lesen(text) }.onFailure { android.util.Log.w("LiBurn", "ffmpeg -i: $text") }.getOrThrow()
         }
     }
 
@@ -137,17 +138,18 @@ object VideoDvd {
     /** Converts one clip to a DVD MPEG program stream (with NAV packs: -target pal-dvd); [fortschritt] gets seconds done. */
     fun umwandeln(c: Context, clip: Clip, ziel: File, kbit: Int, breitbild: Boolean, abbruch: AtomicBoolean, fortschritt: (Double) -> Unit) {
         val i = clip.info ?: throw IllegalStateException("ungeprüft")
-        val (p, fd) = pfad(c, clip.uri)
+        val (ein, fd) = eingabe(c, clip.uri)
         fd.use {
-            val args = mutableListOf(programm(c, "ffmpeg").path, "-hide_banner", "-nostdin", "-y", "-i", p)
-            if (!i.ton) args += listOf("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo")
-            args += listOf("-map", "0:v:0", "-map", if (i.ton) "0:a:0" else "1:a:0", "-shortest",
+            val args = mutableListOf(programm(c, "ffmpeg").path, "-hide_banner", "-y", "-i", "fd:")
+            // no sound: silence from a source filter (the app's FFmpeg has no lavfi input device)
+            if (!i.ton) args += listOf("-filter_complex", "anullsrc=r=48000:cl=stereo[stille]")
+            args += listOf("-map", "0:v:0", "-map", if (i.ton) "0:a:0" else "[stille]", "-shortest",
                 "-vf", filter(i, breitbild), "-target", "pal-dvd", "-aspect", if (breitbild) "16:9" else "4:3",
                 "-b:v", "${kbit}k", "-maxrate", "9000k", "-bufsize", "1835k", "-g", "12",
                 "-c:a", "ac3", "-b:a", "${AUDIO_KBIT}k", "-ar", "48000", "-ac", "2")
             if (i.pal50i) args += listOf("-flags", "+ilme+ildct", "-top", if (i.halbbilder == "tt") "1" else "0")
             args += listOf("-progress", "pipe:1", "-nostats", "-loglevel", "error", ziel.path)
-            val pr = ProcessBuilder(args).start()
+            val pr = ProcessBuilder(args).redirectInput(ein).start()
             val fehler = StringBuilder()
             val leser = Thread { pr.errorStream.bufferedReader().forEachLine { fehler.appendLine(it) } }.apply { start() }
             try {
@@ -155,7 +157,8 @@ object VideoDvd {
                     if (abbruch.get()) { pr.destroy(); throw Abgebrochen() }
                     if (z.startsWith("out_time_us=")) z.substringAfter('=').toLongOrNull()?.let { fortschritt(it / 1e6) }
                 }
-                if (pr.waitFor() != 0) throw java.io.IOException(tr("Umwandeln ging nicht: {grund}", "grund" to fehler.toString().trim().lines().lastOrNull().orEmpty()))
+                if (pr.waitFor() != 0) android.util.Log.w("LiBurn", "ffmpeg: $fehler")
+                if (pr.exitValue() != 0) throw java.io.IOException(tr("Umwandeln ging nicht: {grund}", "grund" to fehler.toString().trim().lines().lastOrNull().orEmpty()))
             } finally {
                 pr.destroy(); leser.join(1000)
             }
@@ -246,7 +249,7 @@ object VideoDvd {
         // a 1-second still video with silence; dvdauthor holds its last picture (pause="inf")
         val mpg = File(ordner, "menue.mpg")
         lauf(listOf(programm(c, "ffmpeg").path, "-hide_banner", "-nostdin", "-y", "-loop", "1", "-framerate", "25", "-i", png.path,
-            "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "1", "-vf", "scale=720:576,setsar=${if (breitbild) "64/45" else "16/15"}",
+            "-filter_complex", "anullsrc=r=48000:cl=stereo[stille]", "-map", "0:v", "-map", "[stille]", "-t", "1", "-vf", "scale=720:576,setsar=${if (breitbild) "64/45" else "16/15"}",
             "-target", "pal-dvd", "-aspect", if (breitbild) "16:9" else "4:3", "-b:v", "6000k", "-c:a", "ac3", "-b:a", "192k",
             "-loglevel", "error", mpg.path), tr("Menü ging nicht: {grund}"))
         val xml = File(ordner, "menue.xml")
@@ -264,7 +267,8 @@ object VideoDvd {
         val pr = ProcessBuilder(programm(c, "spumux").path, "-s", "0", xml.path).redirectInput(mpg).redirectOutput(mitKnoepfen)
             .redirectError(ProcessBuilder.Redirect.PIPE).apply { environment()["VIDEO_FORMAT"] = "PAL" }.start()
         val fehler = pr.errorStream.bufferedReader().readText()
-        if (pr.waitFor() != 0 || mitKnoepfen.length() == 0L)
+        if (pr.waitFor() != 0 || mitKnoepfen.length() == 0L) android.util.Log.w("LiBurn", "spumux: $fehler")
+        if (pr.exitValue() != 0 || mitKnoepfen.length() == 0L)
             throw java.io.IOException(tr("Menü ging nicht: {grund}", "grund" to fehler.trim().lines().lastOrNull().orEmpty()))
         return mitKnoepfen to knoepfe
     }
@@ -274,7 +278,8 @@ object VideoDvd {
     private fun lauf(args: List<String>, fehlerText: String) {
         val pr = ProcessBuilder(args).redirectErrorStream(true).start()
         val text = pr.inputStream.bufferedReader().readText()
-        if (pr.waitFor() != 0) throw java.io.IOException(tr(fehlerText, "grund" to text.trim().lines().lastOrNull().orEmpty()))
+        if (pr.waitFor() != 0) android.util.Log.w("LiBurn", "${args.firstOrNull()?.substringAfterLast('/')}: $text")
+        if (pr.exitValue() != 0) throw java.io.IOException(tr(fehlerText, "grund" to text.trim().lines().lastOrNull().orEmpty()))
     }
 
     /** dvdauthor's control file: chapters at each clip and every 5 minutes if wanted; with a menu (it comes first, its
@@ -311,7 +316,8 @@ object VideoDvd {
         val pr = ProcessBuilder(programm(c, "dvdauthor").path, "-x", steuer.path).redirectErrorStream(true)
             .apply { environment()["VIDEO_FORMAT"] = "PAL" }.start()
         val text = pr.inputStream.bufferedReader().readText()
-        if (pr.waitFor() != 0) throw java.io.IOException(tr("DVD-Struktur ging nicht: {grund}", "grund" to text.trim().lines().lastOrNull().orEmpty()))
+        if (pr.waitFor() != 0) android.util.Log.w("LiBurn", "dvdauthor: $text")
+        if (pr.exitValue() != 0) throw java.io.IOException(tr("DVD-Struktur ging nicht: {grund}", "grund" to text.trim().lines().lastOrNull().orEmpty()))
     }
 
     /** VIDEO_TS (and an empty AUDIO_TS) in the DVD's order: the video manager (IFO, VOB, BUP), then each title set. */
