@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -57,10 +58,17 @@ fun DvdHolenSeite(m: BrennerModell) {
             Abschnitt(m.dvdName.ifBlank { null } ?: tr("Eingelegte DVD"), fuss = m.dvdHinweis ?: tr("Eigene Aufnahmen vom Camcorder: DVD-Video, DVD-VR oder AVCHD. Kopiergeschützte DVDs liest LiBurn nicht.") + " " +
                 tr("8-cm-Scheiben (Mini-DVD vom Camcorder) passen nur in Laufwerke mit Schublade und 8-cm-Mulde – nie in ein Slot-Laufwerk stecken.")) {
                 if (m.dvdLiest) { Zeile(tr("Die DVD wird gelesen …"), trenner = false); Fortschritt(-1f, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) }
+                if (titel != null && titel.size > 1) {
+                    val alle = m.dvdWahl.size == titel.size
+                    Zeile(if (alle) tr("Keine auswählen") else tr("Alle auswählen"), farbe = p.blue) {
+                        m.dvdWahl.clear(); if (!alle) m.dvdWahl.addAll(titel.map { it.nummer })
+                    }
+                }
                 titel?.forEachIndexed { i, t ->
                     val gewaehlt = t.nummer in m.dvdWahl
-                    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(role = Role.Checkbox) {
-                        if (gewaehlt) m.dvdWahl.remove(t.nummer) else m.dvdWahl.add(t.nummer)
+                    // Michelle 18.11.: the tick's state for accessibility services (toggleable = checked/unchecked)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).toggleable(gewaehlt, role = Role.Checkbox) { an ->
+                        if (an) m.dvdWahl.add(t.nummer) else m.dvdWahl.remove(t.nummer)
                     }.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(80.dp, 45.dp).clip(RoundedCornerShape(6.dp)).background(p.fill)) {
                             m.vorschauen[t.nummer]?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -71,7 +79,7 @@ fun DvdHolenSeite(m: BrennerModell) {
                                     BasicText(tr("Titel {n}", "n" to t.nummer), style = style(17f, 400, p.label))
                                     BasicText(listOfNotNull(
                                         t.datum.takeIf { it > 631_152_000_000L }?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)) },
-                                        t.sekunden.takeIf { it > 0 }?.let { spielzeit(it) },
+                                        t.sekunden.takeIf { it > 0 }?.let { (if (t.geschaetzt) "≈ " else "") + spielzeit(it) },
                                         t.kapitel.size.takeIf { it > 1 }?.let { tr("{n} Kapitel", "n" to it) },
                                         groesse(t.sektoren * 2048), t.art).joinToString(" · "), style = style(13f, 400, p.secondary))
                                 }

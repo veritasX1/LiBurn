@@ -303,5 +303,10 @@
  "„{name}“ ist als BIN und CUE (mit CD-Text) gesichert.": "« {name} » est sauvegardé en BIN et CUE (avec CD-Text).",
  "„{name}“ ist als ISO-Datei gesichert.": "« {name} » est sauvegardé en fichier ISO.",
  "„{name}“ kopieren": "Copier « {name} »",
- "„{name}“ sichern": "Sauvegarder « {name} »"
+ "„{name}“ sichern": "Sauvegarder « {name} »",
+ "Titel {n} ließ sich nicht lesen – die Scheibe ist dort beschädigt.": "Le titre {n} est illisible – le disque est abîmé à cet endroit.",
+ "Kein Titel ließ sich holen.": "Aucun titre n’a pu être copié.",
+ "Alle auswählen": "Tout sélectionner",
+ "Keine auswählen": "Ne rien sélectionner",
+ "Titel {n}: {grund}": "Titre {n} : {grund}"
 }

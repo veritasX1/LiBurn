@@ -23,7 +23,8 @@ enum class RippFormat { VERLUSTFREI, HANDY }
 class RippErgebnis(val uri: Uri, val fehlstellen: List<Double>)
 
 object DvdRippen {
-    private const val STUECK = 32
+    /** Nothing of the title could be read. */
+    class Unlesbar : Exception()
 
     /** One title → Filme/LiBurn/<DVD name>/<date> Titel n.(mkv|mp4). [fortschritt] gets 0…1. */
     fun rippen(c: Context, mmc: Mmc, t: DvdTitel, dvdName: String, format: RippFormat, abbruch: AtomicBoolean, fortschritt: (Float) -> Unit): RippErgebnis {
@@ -54,37 +55,23 @@ object DvdRippen {
         val leser = Thread { pr.errorStream.bufferedReader().forEachLine { fehler.appendLine(it) } }.apply { start() }
         val fehlstellen = mutableListOf<Double>()
         try {
+            var gelesen = 0L
             pr.outputStream.buffered(1 shl 20).use { aus ->
-                var fertig = 0L
-                // Michelle 18.11. (Olaf's AVCHD disc: input/output error from clip 18 on): a damaged stretch is not read
-                // block by block with long waits – after a few bad blocks the reader jumps ahead, further each time
-                // (16 sectors … 16 MB), and a good block makes the jump small again. What is left out is said.
-                var sprung = 16L
-                var schlechtInFolge = 0
+                // Michelle 18.11.: damaged stretches skipped, the good blocks behind them searched back (kern Retter)
+                var vorher = 0L
                 fun zeitBei(index: Long) = if (t.sekunden > 0) t.sekunden * index / t.sektoren else -1.0
+                val retter = io.github.veritasx1.liburn.kern.Retter(mmc, abbruch)
                 for ((start, n) in t.bereiche) {
-                    var s = 0L
-                    while (s < n) {
-                        if (abbruch.get()) { pr.destroy(); throw Abgebrochen() }
-                        val k = minOf(STUECK.toLong(), n - s).toInt()
-                        val d = runCatching { mmc.lesen(start + s, k, 10_000) }.getOrNull()
-                        if (d != null) { aus.write(d); schlechtInFolge = 0; sprung = 16; s += k; fertig += k }
-                        else {
-                            val b = runCatching { mmc.lesen(start + s, 1, 8_000) }.getOrNull()
-                            if (b != null) { aus.write(b); schlechtInFolge = 0; s += 1; fertig += 1 }
-                            else {
-                                schlechtInFolge++
-                                val weg = if (schlechtInFolge >= 3) minOf(sprung, n - s) else 1L
-                                fehlstellen += zeitBei(fertig)
-                                android.util.Log.w("LiBurn", "Lesefehler Titel ${t.nummer} bei Sektor ${start + s}, überspringe $weg")
-                                if (schlechtInFolge >= 3) sprung = minOf(sprung * 2, 8192)
-                                s += weg; fertig += weg
-                            }
-                        }
-                        fortschritt(fertig.toFloat() / t.sektoren)
-                    }
+                    val basis = vorher
+                    retter.lesen(start, n, { d -> runCatching { aus.write(d) }.onFailure { if (abbruch.get()) throw Abgebrochen(); throw it }; gelesen += d.size / 2048 },
+                        { von, anzahl ->
+                            fehlstellen += zeitBei(basis + von)
+                            android.util.Log.w("LiBurn", "Lesefehler Titel ${t.nummer}: Sektor ${start + von}, $anzahl Sektoren fehlen")
+                        }) { f -> fortschritt((basis + f).toFloat() / t.sektoren) }
+                    vorher += n
                 }
             }
+            if (gelesen == 0L) throw Unlesbar()
             val code = pr.waitFor()
             if (code != 0 || tmp.length() == 0L) {
                 android.util.Log.w("LiBurn", "ffmpeg Rippen: $fehler")

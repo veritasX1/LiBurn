@@ -553,12 +553,21 @@ class BrennerModell(private val context: Context) {
         faden.execute {
             val geholt = mutableListOf<Uri>()
             val fehlstellen = mutableListOf<String>()
+            val nichtGeholt = mutableListOf<String>()
             val e = runCatching {
                 titel.forEachIndexed { i, t ->
                     haupt.post { vorgang = vorgang?.copy(hinweis = tr("Titel {n} von {gesamt}", "n" to (i + 1), "gesamt" to titel.size), fertig = 0, gesamt = 1000) }
-                    val r = DvdRippen.rippen(context, b.mmc, t, name, format, abbruch) { a ->
-                        haupt.post { vorgang = vorgang?.copy(fertig = (a * 1000).toLong()) }
-                        BrennDienst.melden(context, vorgang?.titel ?: "", ((i + a) / titel.size).toDouble())
+                    val r = try {
+                        DvdRippen.rippen(context, b.mmc, t, name, format, abbruch) { a ->
+                            haupt.post { vorgang = vorgang?.copy(fertig = (a * 1000).toLong()) }
+                            BrennDienst.melden(context, vorgang?.titel ?: "", ((i + a) / titel.size).toDouble())
+                        }
+                    } catch (x: Abgebrochen) { throw x } catch (x: Exception) {
+                        // Michelle 18.11.: one unreadable title does not stop the others – it is said in plain words
+                        android.util.Log.w("LiBurn", "Titel ${t.nummer}", x)
+                        nichtGeholt += if (x is DvdRippen.Unlesbar) tr("Titel {n} ließ sich nicht lesen – die Scheibe ist dort beschädigt.", "n" to t.nummer)
+                            else tr("Titel {n}: {grund}", "n" to t.nummer, "grund" to tr(x.message ?: x.toString()))
+                        return@forEachIndexed
                     }
                     geholt += r.uri
                     if (r.fehlstellen.isNotEmpty()) fehlstellen += tr("Titel {n}: {stellen}", "n" to t.nummer,
@@ -568,8 +577,9 @@ class BrennerModell(private val context: Context) {
             }.exceptionOrNull()
             haupt.post {
                 BrennDienst.beenden(context)
-                vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = e == null && geholt.isNotEmpty(), hinweis = null, geholt = geholt,
-                    ergebnis = when {
+                vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = e == null && geholt.isNotEmpty() && nichtGeholt.isEmpty(), hinweis = null, geholt = geholt,
+                    ergebnis = (if (nichtGeholt.isEmpty() || e != null) "" else nichtGeholt.joinToString("\n", postfix = "\n")) + when {
+                        e == null && geholt.isEmpty() -> tr("Kein Titel ließ sich holen.")
                         e is Abgebrochen -> tr("Abgebrochen.") + (if (geholt.isNotEmpty()) " " + tr("{n} Titel sind schon auf dem Handy.", "n" to geholt.size) else "")
                         e != null -> tr("Holen ging nicht: {grund}", "grund" to tr(e.message ?: e.toString()))
                         fehlstellen.isEmpty() -> tr("{n} Titel in Filme/LiBurn/{name}.", "n" to geholt.size, "name" to name)

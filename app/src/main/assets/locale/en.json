@@ -303,5 +303,10 @@
  "„{name}“ ist als BIN und CUE (mit CD-Text) gesichert.": "“{name}” is saved as BIN and CUE (with CD-Text).",
  "„{name}“ ist als ISO-Datei gesichert.": "“{name}” is saved as an ISO file.",
  "„{name}“ kopieren": "Copy “{name}”",
- "„{name}“ sichern": "Save “{name}”"
+ "„{name}“ sichern": "Save “{name}”",
+ "Titel {n} ließ sich nicht lesen – die Scheibe ist dort beschädigt.": "Title {n} could not be read – the disc is damaged there.",
+ "Kein Titel ließ sich holen.": "No title could be fetched.",
+ "Alle auswählen": "Select All",
+ "Keine auswählen": "Select None",
+ "Titel {n}: {grund}": "Title {n}: {grund}"
 }

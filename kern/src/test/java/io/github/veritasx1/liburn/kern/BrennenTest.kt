@@ -215,4 +215,23 @@ class Brennen2Test {
         assertEquals(32 * 2048, d.size)
         assertTrue(Brennvorgang(mmc).pruefen(0, s.bloecke, sha))
     }
+
+    @Test
+    fun `Retter findet die guten Bloecke hinter einem Schaden`() {
+        val lw = FalschesLaufwerk()
+        val mmc = Mmc(BulkOnly(lw))
+        val s = IsoBild(Ordner("", zeit, mutableListOf(datei("v.vob", 9_000_000, 5))), "X", datum = zeit, polster = 0)
+        Brennvorgang(mmc).brennen(mmc.medium()!!, Abbild(s.bloecke) { s.schreiben(it) }, 0, abschliessen = true)
+        val n = s.bloecke
+        for (fall in listOf(1000L until 1300L, 1000L until n, 0L until 2500L)) {
+            lw.kaputt = fall.toSet()
+            val gelesen = java.io.ByteArrayOutputStream()
+            val luecken = mutableListOf<Pair<Long, Long>>()
+            Retter(mmc).lesen(0, n, { gelesen.write(it) }, { a, b -> luecken += a to b })
+            // exactly the damage is missing – nothing readable before or behind it
+            val fehlt = minOf(fall.last + 1, n) - fall.first
+            assertEquals("Fall $fall", listOf(fall.first to fehlt), luecken)
+            assertEquals("Fall $fall", (n - fehlt) * 2048, gelesen.size().toLong())
+        }
+    }
 }

@@ -17,6 +17,8 @@ class DvdTitel(
     /** FFmpeg's input format: „mpeg“ (DVD program stream) or „mpegts“ (AVCHD m2ts) */
     val format: String = "mpeg",
     val name: String = "",
+    /** the length is estimated from the size (its clip info could not be read) */
+    val geschaetzt: Boolean = false,
 ) {
     val sektoren get() = bereiche.sumOf { it.second }
 }
@@ -41,6 +43,11 @@ class DvdLeser(private val udf: UdfLeser) {
                 ?.let { runCatching { clipLaenge(udf.dateiLesen(it)) }.getOrNull() } ?: 0.0
             val bereiche = c.extents.map { (s, n) -> s to (n + 2047) / 2048 }
             DvdTitel(i + 1, sek, listOf(0.0), bereiche, c.zeit, "AVCHD", "mpegts", c.name)
+        }.let { liste ->
+            // Michelle 18.11.: on a damaged disc some clip infos are unreadable – the length from the size, at the others' rate
+            val bekannt = liste.filter { it.sekunden > 0 && it.sektoren > 0 }
+            val rate = if (bekannt.isEmpty()) 0.0 else bekannt.sumOf { it.sekunden } / bekannt.sumOf { it.sektoren }
+            liste.map { if (it.sekunden <= 0 && rate > 0) DvdTitel(it.nummer, it.sektoren * rate, it.kapitel, it.bereiche, it.datum, it.art, it.format, it.name, geschaetzt = true) else it }
         }.takeIf { it.isNotEmpty() }
     }
 

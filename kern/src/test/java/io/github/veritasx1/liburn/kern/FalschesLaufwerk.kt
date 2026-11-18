@@ -28,7 +28,7 @@ class FalschesLaufwerk : Rohr {
     var formatiert = false
     /** every [vollJede]-th WRITE first answers „long write in progress“ (the drive's buffer is full) */
     var vollJede = 0
-    /** audio blocks that cannot be read (scratches) */
+    /** blocks that cannot be read (scratches) – audio and data */
     var kaputt = setOf<Long>()
     /** READ(10) hands at most this many blocks, with a good status (like a drive with a small transfer limit) */
     var hoechstensBloecke = Int.MAX_VALUE
@@ -232,6 +232,7 @@ class FalschesLaufwerk : Rohr {
                 val n = ((cdb[7].toInt() and 0xFF) shl 8) or (cdb[8].toInt() and 0xFF)
                 // like a real drive: behind what was written there is nothing to read
                 if ((0 until n).any { lba + it >= nwa && scheibe[lba + it] == null }) fehler(5, 0x21, 0)
+                else if ((0 until n).any { lba + it in kaputt }) fehler(3, 0x11, 0)
                 else {
                     val out = java.io.ByteArrayOutputStream()
                     for (i in 0 until minOf(n, hoechstensBloecke)) out.write(scheibe[lba + i] ?: ByteArray(2048))

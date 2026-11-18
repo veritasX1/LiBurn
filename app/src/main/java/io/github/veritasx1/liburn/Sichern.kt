@@ -14,32 +14,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Protected discs are not read (card B7).
  */
 object Sichern {
-    private const val STUECK = 32
-
     /** Sectors 0 … [bloecke] of a data disc into [aus]; returns the sectors that could not be read (zeros instead). */
     fun daten(mmc: Mmc, bloecke: Long, aus: OutputStream, abbruch: AtomicBoolean, fortschritt: (Long, Long) -> Unit): Long {
         var fehler = 0L
-        var sprung = 16L; var schlecht = 0
-        var s = 0L
-        while (s < bloecke) {
-            if (abbruch.get()) throw Abgebrochen()
-            val k = minOf(STUECK.toLong(), bloecke - s).toInt()
-            val d = runCatching { mmc.lesen(s, k, 10_000) }.getOrNull()
-            if (d != null) { aus.write(d); s += k; schlecht = 0; sprung = 16 }
-            else {
-                val b = runCatching { mmc.lesen(s, 1, 8_000) }.getOrNull()
-                if (b != null) { aus.write(b); s += 1; schlecht = 0 }
-                else {
-                    schlecht++
-                    // a damaged stretch: further each time (16 sectors … 16 MB), zeros keep every file in its place
-                    val weg = if (schlecht >= 3) minOf(sprung, bloecke - s) else 1L
-                    repeat(weg.toInt()) { aus.write(NULL) }
-                    fehler += weg; s += weg
-                    if (schlecht >= 3) sprung = minOf(sprung * 2, 8192)
-                }
-            }
-            fortschritt(s, bloecke)
-        }
+        // zeros for what is unreadable: every file keeps its place in the image
+        io.github.veritasx1.liburn.kern.Retter(mmc, abbruch).lesen(0, bloecke, { aus.write(it) }, { _, n ->
+            fehler += n
+            repeat(n.toInt()) { aus.write(NULL) }
+        }) { fortschritt(it, bloecke) }
         return fehler
     }
 
