@@ -408,7 +408,9 @@ class BrennerModell(private val context: Context) {
         val ordner = File(context.getExternalFilesDir(null) ?: context.filesDir, "dvd").apply { deleteRecursively(); mkdirs() }
         val gesamt = diese.sumOf { it.info!!.sekunden }
         val frei = (context.getExternalFilesDir(null) ?: context.filesDir).usableSpace
-        val brauche = ((rate + VideoDvd.AUDIO_KBIT + 16) * 1000.0 / 8 * gesamt * 2.1).toLong()        // MPEG + VIDEO_TS
+        // MPEG + VIDEO_TS, and the copy of the largest clip while it is converted (Michelle 18.11.)
+        val groessterClip = diese.maxOfOrNull { k -> runCatching { Quellen.datei(context, k.uri)?.groesse }.getOrNull() ?: 0L } ?: 0L
+        val brauche = ((rate + VideoDvd.AUDIO_KBIT + 16) * 1000.0 / 8 * gesamt * 2.1).toLong() + groessterClip
         if (frei < brauche) { meldung = tr("Auf dem Handy fehlt Platz: {g} nötig, {f} frei.", "g" to io.github.veritasx1.liburn.ui.groesse(brauche), "f" to io.github.veritasx1.liburn.ui.groesse(frei)); return }
         abbruch.set(false)
         vorgang = Vorgang(tr("„{name}“ als Video-DVD", "name" to video.titel.ifBlank { tr("Video-DVD") }), Phase.VORBEREITEN, brennt = isoZiel == null)
@@ -425,7 +427,7 @@ class BrennerModell(private val context: Context) {
                 diese.forEachIndexed { i, c ->
                     val ziel = File(ordner, "%02d.mpg".format(i + 1))
                     val vorher = fertigS
-                    VideoDvd.umwandeln(context, c, ziel, rate, breitbild, abbruch) { s ->
+                    VideoDvd.umwandeln(context, c, ziel, rate, breitbild, abbruch, ordner) { s ->
                         val f = vorher + s
                         haupt.post {
                             vorgang = vorgang?.copy(phase = Phase.VORBEREITEN, fertig = (f * 10).toLong(), gesamt = (gesamt * 10).toLong(),

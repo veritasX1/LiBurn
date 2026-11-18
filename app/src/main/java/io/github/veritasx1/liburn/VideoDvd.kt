@@ -2,7 +2,6 @@ package io.github.veritasx1.liburn
 
 import android.content.Context
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,29 +85,65 @@ object VideoDvd {
 
     fun programm(c: Context, name: String) = File(c.applicationInfo.nativeLibraryDir, "lib$name.so")
 
-    /** A content URI for the native program (Michelle 18.11.: FFmpeg may not open another process's /proc/<pid>/fd/<n>):
-     *  the app opens it itself – /proc/self/fd/<n> in its own process – and hands it to the program as its standard input,
-     *  which FFmpeg reads as „fd:“ (a real file, so it can seek: MP4 with the index at the end works). Keep the returned
-     *  descriptor open while the program runs. */
-    fun eingabe(c: Context, uri: Uri): Pair<File, ParcelFileDescriptor> {
-        val fd = c.contentResolver.openFileDescriptor(uri, "r") ?: throw java.io.IOException(tr("Das Video lässt sich nicht öffnen."))
-        return File("/proc/self/fd/${fd.fd}") to fd
+    /**
+     * Michelle 18.11.: a share's descriptor cannot be opened again by path – not as /proc/<pid>/fd/<n> from FFmpeg, not even
+     * as /proc/self/fd/<n> in the app (EACCES: the file belongs to the storage provider). So:
+     * - adding a clip asks Android's own MediaExtractor/MediaMetadataRetriever, which work on the descriptor itself – nothing
+     *   is copied;
+     * - converting copies one clip at a time into the app's cache (FFmpeg can seek in it, an MP4 with its index at the end
+     *   works), reads the fields and pixel shape there, converts, and deletes the copy at once.
+     */
+    fun pruefen(c: Context, uri: Uri): ClipInfo {
+        android.util.Log.i("LiBurn", "Analyse $uri")
+        val ex = android.media.MediaExtractor()
+        try {
+            ex.setDataSource(c, uri, null)
+            val formate = (0 until ex.trackCount).map { ex.getTrackFormat(it) }
+            val v = formate.firstOrNull { it.getString(android.media.MediaFormat.KEY_MIME)?.startsWith("video/") == true }
+                ?: throw java.io.IOException(tr("Keine Videospur in der Datei."))
+            val ton = formate.any { it.getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+            fun zahl(f: android.media.MediaFormat, k: String) = if (f.containsKey(k)) runCatching { f.getInteger(k) }.getOrNull() else null
+            val r = android.media.MediaMetadataRetriever()
+            val (drehung, dauerMs, fps) = try {
+                r.setDataSource(c, uri)
+                Triple(r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0,
+                    r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull(),
+                    r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toDoubleOrNull())
+            } finally { r.release() }
+            val sekunden = (dauerMs ?: (if (v.containsKey(android.media.MediaFormat.KEY_DURATION)) v.getLong(android.media.MediaFormat.KEY_DURATION) / 1000 else 0)) / 1000.0
+            val b = zahl(v, android.media.MediaFormat.KEY_WIDTH) ?: 1920
+            val h = zahl(v, android.media.MediaFormat.KEY_HEIGHT) ?: 1080
+            val bildrate = zahl(v, android.media.MediaFormat.KEY_FRAME_RATE)?.toDouble() ?: fps?.takeIf { sekunden > 0 }?.div(sekunden) ?: 25.0
+            val (bb, hh) = if (kotlin.math.abs(drehung) % 180 == 90) h to b else b to h
+            // fields and pixel shape are only known once FFmpeg reads the copy (umwandeln) – until then: square pixels, frames
+            return ClipInfo(sekunden, bb, hh, 1.0, bildrate, null, ton).also { android.util.Log.i("LiBurn", "Analyse fertig: $it") }
+        } finally {
+            ex.release()
+        }
     }
 
-    /** `ffmpeg -i` without output: FFmpeg prints what it found (and ends with an error that there is no output). */
-    fun pruefen(c: Context, uri: Uri): ClipInfo {
-        // Michelle 18.11.: nothing in the log, no result – every step is said now
-        val prog = programm(c, "ffmpeg")
-        android.util.Log.i("LiBurn", "Analyse $uri mit ${prog.path} (da: ${prog.exists()}, ausführbar: ${prog.canExecute()})")
-        val (ein, fd) = eingabe(c, uri)
-        fd.use {
-            android.util.Log.i("LiBurn", "Eingabe ${ein.path} → ${runCatching { ein.canonicalPath }.getOrNull()}")
-            val pr = ProcessBuilder(prog.path, "-hide_banner", "-i", "fd:").redirectInput(ein).redirectErrorStream(true).start()
-            val text = pr.inputStream.bufferedReader().readText()
-            val code = pr.waitFor()
-            android.util.Log.i("LiBurn", "ffmpeg -i fd: Ende $code, ${text.length} Zeichen: ${text.take(1500)}")
-            return runCatching { lesen(text) }.onFailure { android.util.Log.w("LiBurn", "Analyse ohne Ergebnis: $text", it) }.getOrThrow()
-        }
+    /** The clip in the app's cache for FFmpeg (deleted by the caller). */
+    fun kopie(c: Context, uri: Uri, ordner: File, abbruch: AtomicBoolean): File {
+        val ziel = File(ordner, "eingang.tmp")
+        c.contentResolver.openInputStream(uri)?.use { ein ->
+            ziel.outputStream().use { aus ->
+                val puffer = ByteArray(1 shl 20)
+                while (true) {
+                    if (abbruch.get()) throw Abgebrochen()
+                    val n = ein.read(puffer); if (n < 0) break
+                    aus.write(puffer, 0, n)
+                }
+            }
+        } ?: throw java.io.IOException(tr("Das Video lässt sich nicht öffnen."))
+        return ziel
+    }
+
+    /** `ffmpeg -i` on a file: FFmpeg prints what it found (and ends with „no output“). */
+    fun genau(c: Context, datei: File): ClipInfo {
+        val pr = ProcessBuilder(programm(c, "ffmpeg").path, "-hide_banner", "-nostdin", "-i", datei.path).redirectErrorStream(true).start()
+        val text = pr.inputStream.bufferedReader().readText()
+        pr.waitFor()
+        return runCatching { lesen(text) }.onFailure { android.util.Log.w("LiBurn", "ffmpeg -i: $text", it) }.getOrThrow()
     }
 
     fun lesen(text: String): ClipInfo {
@@ -140,12 +175,16 @@ object VideoDvd {
                 "scale=720:576,setsar=$sar,fps=25"
     }
 
-    /** Converts one clip to a DVD MPEG program stream (with NAV packs: -target pal-dvd); [fortschritt] gets seconds done. */
-    fun umwandeln(c: Context, clip: Clip, ziel: File, kbit: Int, breitbild: Boolean, abbruch: AtomicBoolean, fortschritt: (Double) -> Unit) {
-        val i = clip.info ?: throw IllegalStateException("ungeprüft")
-        val (ein, fd) = eingabe(c, clip.uri)
-        fd.use {
-            val args = mutableListOf(programm(c, "ffmpeg").path, "-hide_banner", "-y", "-i", "fd:")
+    /** Converts one clip to a DVD MPEG program stream (with NAV packs: -target pal-dvd); [fortschritt] gets seconds done.
+     *  The clip is copied into [ordner] first (see [pruefen]) and the copy deleted afterwards. */
+    fun umwandeln(c: Context, clip: Clip, ziel: File, kbit: Int, breitbild: Boolean, abbruch: AtomicBoolean, ordner: File,
+                  fortschritt: (Double) -> Unit) {
+        val kopie = kopie(c, clip.uri, ordner, abbruch)
+        try {
+            // now FFmpeg tells the fields (1080i) and the pixel shape (1440×1080 AVCHD) – the filters need them
+            val i = runCatching { genau(c, kopie) }.getOrElse { clip.info ?: throw it }
+            android.util.Log.i("LiBurn", "Umwandeln ${clip.name}: $i")
+            val args = mutableListOf(programm(c, "ffmpeg").path, "-hide_banner", "-nostdin", "-y", "-i", kopie.path)
             // no sound: silence from a source filter (the app's FFmpeg has no lavfi input device)
             if (!i.ton) args += listOf("-filter_complex", "anullsrc=r=48000:cl=stereo[stille]")
             args += listOf("-map", "0:v:0", "-map", if (i.ton) "0:a:0" else "[stille]", "-shortest",
@@ -154,7 +193,7 @@ object VideoDvd {
                 "-c:a", "ac3", "-b:a", "${AUDIO_KBIT}k", "-ar", "48000", "-ac", "2")
             if (i.pal50i) args += listOf("-flags", "+ilme+ildct", "-top", if (i.halbbilder == "tt") "1" else "0")
             args += listOf("-progress", "pipe:1", "-nostats", "-loglevel", "error", ziel.path)
-            val pr = ProcessBuilder(args).redirectInput(ein).start()
+            val pr = ProcessBuilder(args).start()
             val fehler = StringBuilder()
             val leser = Thread { pr.errorStream.bufferedReader().forEachLine { fehler.appendLine(it) } }.apply { start() }
             try {
@@ -167,6 +206,8 @@ object VideoDvd {
             } finally {
                 pr.destroy(); leser.join(1000)
             }
+        } finally {
+            kopie.delete()
         }
     }
 
