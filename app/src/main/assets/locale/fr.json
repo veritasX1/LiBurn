@@ -359,5 +359,11 @@
  "Das Passwort stimmt nicht.": "Le mot de passe est incorrect.",
  "Öffnen ging nicht: {grund}": "L’ouverture n’a pas fonctionné : {grund}",
  "Dieses 7z-Archiv ist gepackt – LiBurn öffnet nur ungepackte.": "Cette archive 7z est compressée – LiBurn n’ouvre que les non compressées.",
- "Dieses 7z-Archiv ist nicht mit AES verschlüsselt.": "Cette archive 7z n’est pas chiffrée en AES."
+ "Dieses 7z-Archiv ist nicht mit AES verschlüsselt.": "Cette archive 7z n’est pas chiffrée en AES.",
+ "Mindestens {n} Zeichen.": "Au moins {n} caractères.",
+ "Zu kurz: mindestens {n} Zeichen.": "Trop court : au moins {n} caractères.",
+ "Erst ein Passwort mit mindestens {n} Zeichen eingeben.": "Saisissez d’abord un mot de passe d’au moins {n} caractères.",
+ "Erst das Passwort ein zweites Mal gleich eingeben.": "Saisissez d’abord le même mot de passe une seconde fois.",
+ "Erst Dateien oder Ordner hinzufügen.": "Ajoutez d’abord des fichiers ou des dossiers.",
+ "Auf diesem Gerät gibt es keinen Dialog zum Speichern.": "Cet appareil n’a pas de boîte de dialogue d’enregistrement."
 }

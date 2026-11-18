@@ -359,5 +359,11 @@
  "Das Passwort stimmt nicht.": "The password is wrong.",
  "Öffnen ging nicht: {grund}": "Opening did not work: {grund}",
  "Dieses 7z-Archiv ist gepackt – LiBurn öffnet nur ungepackte.": "This 7z archive is compressed – LiBurn only opens uncompressed ones.",
- "Dieses 7z-Archiv ist nicht mit AES verschlüsselt.": "This 7z archive is not encrypted with AES."
+ "Dieses 7z-Archiv ist nicht mit AES verschlüsselt.": "This 7z archive is not encrypted with AES.",
+ "Mindestens {n} Zeichen.": "At least {n} characters.",
+ "Zu kurz: mindestens {n} Zeichen.": "Too short: at least {n} characters.",
+ "Erst ein Passwort mit mindestens {n} Zeichen eingeben.": "First enter a password of at least {n} characters.",
+ "Erst das Passwort ein zweites Mal gleich eingeben.": "First enter the same password a second time.",
+ "Erst Dateien oder Ordner hinzufügen.": "First add files or folders.",
+ "Auf diesem Gerät gibt es keinen Dialog zum Speichern.": "This device has no dialog for saving."
 }

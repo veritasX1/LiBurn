@@ -58,12 +58,15 @@ fun DatenSeite(m: BrennerModell) {
     val p = palette()
     val pr = m.projekt
     var tempoWahl by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     BackHandler { if (tempoWahl) tempoWahl = false else m.seite = Seite.START }
     LaunchedEffect(Unit) { m.tempiLaden() }
 
     val dateien = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> if (uris.isNotEmpty()) m.dateienHinzufuegen(uris) }
     val ordner = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(m::ordnerHinzufuegen) }
     val isoZiel = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-iso9660-image")) { uri: Uri? -> uri?.let(m::isoSichern) }
+    // Michelle 18.11. (tablet, ZUI): no answer to the ISO type – then the save dialog for any file
+    val isoZielAllgemein = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? -> uri?.let(m::isoSichern) }
 
     if (tempoWahl) {
         TempoWahl(m, tr("Daten-CD/DVD")) { tempoWahl = false }
@@ -81,7 +84,7 @@ fun DatenSeite(m: BrennerModell) {
     val kannBrennen = pr.eintraege.isNotEmpty() && pr.liest == 0 && md != null && frei != null && !zuGross && m.arbeit == null
 
     Column(Modifier.fillMaxSize().background(p.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
-        NavLeiste(tr("LiBurn"), tr("Daten-CD/DVD"), { m.seite = Seite.START }, rechts = tr("Brennen"), rechtsAktiv = kannBrennen) { m.datenBrennen() }
+        NavLeiste(tr("LiBurn"), tr("Daten-CD/DVD"), { m.seite = Seite.START }, rechts = tr("Brennen"), rechtsAktiv = kannBrennen && schutzBereit(m)) { mitSchutz(ctx, m) { m.datenBrennen() } }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.navigationBars)
             .windowInsetsPadding(WindowInsets.ime).padding(bottom = 24.dp)) {
 
@@ -121,12 +124,14 @@ fun DatenSeite(m: BrennerModell) {
                 SchalterZeile(tr("Danach prüfen"), opt.pruefen, trenner = false) { m.optionen = opt.copy(pruefen = it) }
             }
 
-            Abschnitt(null, fuss = tr("Als ISO-Datei lässt sich die Zusammenstellung aufheben oder später brennen.")) {
+            Abschnitt(null, fuss = listOfNotNull(tr("Als ISO-Datei lässt sich die Zusammenstellung aufheben oder später brennen."),
+                    if (pr.eintraege.isEmpty()) tr("Erst Dateien oder Ordner hinzufügen.") else null, schutzGrund(m), m.meldung).joinToString(" ")) {
                 Zeile(tr("Als ISO-Datei sichern …"), farbe = p.blue, aktiv = pr.eintraege.isNotEmpty() && pr.liest == 0 && schutzBereit(m), trenner = false) {
-                    isoZiel.launch("$name.iso")
+                    try { isoZiel.launch("$name.iso") } catch (_: android.content.ActivityNotFoundException) {
+                        runCatching { isoZielAllgemein.launch("$name.iso") }.onFailure { m.meldung = tr("Auf diesem Gerät gibt es keinen Dialog zum Speichern.") }
+                    }
                 }
             }
-            val ctx = androidx.compose.ui.platform.LocalContext.current
             GefuellterKnopf(tr("Brennen"), aktiv = kannBrennen && schutzBereit(m), modifier = Modifier.padding(16.dp)) { mitSchutz(ctx, m) { m.datenBrennen() } }
         }
     }

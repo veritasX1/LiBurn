@@ -112,6 +112,13 @@ class BrennerModell(private val context: Context) {
     private val leser = Executors.newSingleThreadExecutor { Thread(it, "LiBurn-Dateien") }
 
     private val um = context.getSystemService(Context.USB_SERVICE) as UsbManager
+
+    init {
+        // what the USB layer learnt about this host (tablet: SET_INTERFACE instead of CLEAR_FEATURE), kept across starts
+        val usb = context.getSharedPreferences("usb", Context.MODE_PRIVATE)
+        UsbBrenner.immerSetInterface = usb.getBoolean("setInterface", false)
+        UsbBrenner.beimLernen = { usb.edit().putBoolean("setInterface", true).apply() }
+    }
     private val faden = Executors.newSingleThreadExecutor { Thread(it, "LiBurn-USB") }
     private val haupt = Handler(Looper.getMainLooper())
     private val pruefeGerade = AtomicBoolean(false)

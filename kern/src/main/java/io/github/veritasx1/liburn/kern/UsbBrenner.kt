@@ -33,7 +33,7 @@ class AndroidRohr(
         return verbindung.bulkTransfer(eingang, puffer, versatz, laenge, zeitMs).also { log("IN", it, laenge, System.currentTimeMillis() - t) }
     }
 
-    private var perSetInterface = false
+    private var perSetInterface = UsbBrenner.immerSetInterface
 
     /** the last two commands – written out when a transfer fails (Michelle: the first 60 were used up at the start) */
     private val letzte = ArrayDeque<String>()
@@ -43,7 +43,12 @@ class AndroidRohr(
     }
 
     override fun haltUnzuverlaessig() {
-        if (!perSetInterface) android.util.Log.i("LiBurn", "USB: Halt lösen ab jetzt per SET_INTERFACE")
+        if (!perSetInterface) {
+            android.util.Log.i("LiBurn", "USB: Halt lösen ab jetzt per SET_INTERFACE")
+            // Michelle 18.11.: learnt once for this phone/tablet – also after the app starts anew
+            UsbBrenner.immerSetInterface = true
+            UsbBrenner.beimLernen?.invoke()
+        }
         perSetInterface = true
     }
 
@@ -79,6 +84,10 @@ class Brenner(val geraet: UsbDevice, private val verbindung: UsbDeviceConnection
 }
 
 object UsbBrenner {
+    /** This host loses the data toggle after CLEAR_FEATURE (MediaTek): halts always per SET_INTERFACE. The app keeps it. */
+    @Volatile var immerSetInterface = false
+    var beimLernen: (() -> Unit)? = null
+
     /** Mass storage with Bulk-Only (protocol 0x50); subclass 2 = MMC-5 (ATAPI, CD/DVD drives such as the VW-BN1),
      *  5 = SFF-8070i, 6 = SCSI transparent (some burners, also every USB stick – INQUIRY decides). */
     private fun passend(i: UsbInterface) =

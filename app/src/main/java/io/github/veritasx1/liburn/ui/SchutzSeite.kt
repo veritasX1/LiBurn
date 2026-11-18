@@ -62,7 +62,8 @@ fun SchutzAbschnitt(m: BrennerModell) {
     val pw = m.schutzPasswort
     val fuss = when {
         !m.schutzAn -> tr("Mit Passwort liegen alle Dateien verschlüsselt (AES-256) in einer 7z-Datei – auch ihre Namen. Öffnen mit LiBurn, 7-Zip oder Keka.")
-        pw.isEmpty() -> tr("Ohne das Passwort ist nichts zu retten – auch nicht von LiBurn. Gut aufheben.")
+        pw.isEmpty() -> tr("Mindestens {n} Zeichen.", "n" to MINDESTENS) + " " + tr("Ohne das Passwort ist nichts zu retten – auch nicht von LiBurn. Gut aufheben.")
+        pw.length < MINDESTENS -> tr("Zu kurz: mindestens {n} Zeichen.", "n" to MINDESTENS)
         m.schutzWiederholung.isNotEmpty() && m.schutzWiederholung != pw -> tr("Die beiden Passwörter sind nicht gleich.")
         else -> when (Schutz.staerke(pw)) { 0 -> tr("Schwaches Passwort – besser länger, mit Ziffern und Zeichen."); 1 -> tr("Mittleres Passwort."); else -> tr("Starkes Passwort.") } +
             " " + tr("Ohne das Passwort ist nichts zu retten – auch nicht von LiBurn. Gut aufheben.")
@@ -82,7 +83,16 @@ fun SchutzAbschnitt(m: BrennerModell) {
 }
 
 /** May the burn start (password chosen and typed twice the same)? */
-fun schutzBereit(m: BrennerModell) = !m.schutzAn || (m.schutzPasswort.length >= 4 && m.schutzPasswort == m.schutzWiederholung)
+fun schutzBereit(m: BrennerModell) = !m.schutzAn || (m.schutzPasswort.length >= MINDESTENS && m.schutzPasswort == m.schutzWiederholung)
+
+const val MINDESTENS = 8
+
+/** Why a burn with password cannot start yet – for the page's footer; null when it can. */
+fun schutzGrund(m: BrennerModell): String? = when {
+    schutzBereit(m) -> null
+    m.schutzPasswort.length < MINDESTENS -> tr("Erst ein Passwort mit mindestens {n} Zeichen eingeben.", "n" to MINDESTENS)
+    else -> tr("Erst das Passwort ein zweites Mal gleich eingeben.")
+}
 
 /** Starts a burn – with „open with fingerprint“ first the fingerprint, which unlocks the key that keeps the password. */
 fun mitSchutz(c: android.content.Context, m: BrennerModell, los: () -> Unit) {

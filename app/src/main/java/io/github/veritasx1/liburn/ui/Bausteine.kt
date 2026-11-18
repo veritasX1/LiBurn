@@ -68,7 +68,8 @@ fun Zeile(titel: String, wert: String? = null, zeichen: Zeichen? = null, farbe: 
           aktiv: Boolean = true, onClick: (() -> Unit)? = null) {
     val p = palette()
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        .then(if (onClick != null && aktiv) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+        // Michelle 18.11.: a blocked row says so to accessibility services (disabled), not only by its grey
+        .then(if (onClick != null) Modifier.clickable(enabled = aktiv, role = Role.Button, onClick = onClick) else Modifier)
         .padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
