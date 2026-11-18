@@ -40,6 +40,11 @@ class FalschesLaufwerk : Rohr {
     private var ausCdb = 0
     private val ausPuffer = java.io.ByteArrayOutputStream()
     private var ausRest = 0
+    private var ausAnzahl = 0
+    var cue = ByteArray(0)
+    var audioModus = false
+    /** blocks by LBA with their own size (lead-in 96, audio 2352, data 2048) */
+    val roh = HashMap<Long, ByteArray>()
 
     val befehle = mutableListOf<Int>()
     var zurueckgesetzt = 0
@@ -65,7 +70,10 @@ class FalschesLaufwerk : Rohr {
         val ein = (daten[12].toInt() and 0x80) != 0
         val cdb = daten.copyOfRange(15, 15 + daten[14])
         ausfuehren(cdb)
-        if (!ein && n > 0) { ausCdb = cdb[0].toInt() and 0xFF; ausPuffer.reset(); ausRest = n; ausLba = u32(cdb, 2) }
+        if (!ein && n > 0) {
+            ausCdb = cdb[0].toInt() and 0xFF; ausPuffer.reset(); ausRest = n; ausLba = u32s(cdb, 2)
+            ausAnzahl = ((cdb[7].toInt() and 0xFF) shl 8) or (cdb[8].toInt() and 0xFF)
+        }
         antwort = if (ein) antwort.copyOf(minOf(antwort.size, n)) else ByteArray(0)
         phase = if (ein && n > 0) 1 else if (!ein && n > 0) 2 else 3
         if (phase == 1 && stallBeiDaten) { stallOffen = true }
@@ -97,6 +105,20 @@ class FalschesLaufwerk : Rohr {
 
     override fun zuruecksetzen() { zurueckgesetzt++; phase = 0 }
 
+    /** The packs from the lead-in written (6-bit symbols back to bytes), each sequence number once. */
+    private fun cdText(): ByteArray {
+        val packs = sortedMapOf<Int, ByteArray>()
+        for (lba in roh.keys.filter { it < -150 }.sorted()) {
+            val b = roh[lba]!!
+            if (b.size != 96) continue
+            for (k in 0 until 4) { val p = CdText.sechsZuAcht(b, k * 24); packs.putIfAbsent(p[2].toInt() and 0xFF, p) }
+        }
+        val out = java.io.ByteArrayOutputStream()
+        out.write(byteArrayOf(((2 + packs.size * 18) shr 8).toByte(), (2 + packs.size * 18).toByte(), 0, 0))
+        packs.values.forEach { out.write(it) }
+        return out.toByteArray()
+    }
+
     private fun toc(): ByteArray {
         val e = (spuren.map { Triple(it.first, it.second, it.third) } + Triple(0xAA, ausgang, false))
         val b = ByteBuffer.allocate(4 + 8 * e.size)
@@ -110,7 +132,9 @@ class FalschesLaufwerk : Rohr {
         val d = ausPuffer.toByteArray()
         when (ausCdb) {
             0x2A -> if (status == 0) {
-                for (i in 0 until d.size / 2048) scheibe[ausLba + i] = d.copyOfRange(i * 2048, i * 2048 + 2048)
+                val g = if (ausAnzahl > 0) d.size / ausAnzahl else 2048
+                for (i in 0 until ausAnzahl) roh[ausLba + i] = d.copyOfRange(i * g, i * g + g)
+                if (g == 2048) for (i in 0 until d.size / 2048) scheibe[ausLba + i] = d.copyOfRange(i * 2048, i * 2048 + 2048)
                 nwa = maxOf(nwa, ausLba + d.size / 2048)
                 if (discStatus == 0) discStatus = 1
             }
@@ -118,10 +142,15 @@ class FalschesLaufwerk : Rohr {
                 val s = 8 + (((d[6].toInt() and 0xFF) shl 8) or (d[7].toInt() and 0xFF))
                 schreibart = d[s + 2].toInt() and 0x0F
                 mehrsitzungOffen = (d[s + 3].toInt() and 0xC0) == 0xC0
+                audioModus = (d[s + 4].toInt() and 0x0F) == 0
             }
             0x04 -> formatiert = true
+            0x5D -> cue = d
         }
     }
+
+    /** signed: lead-in LBAs are negative */
+    private fun u32s(b: ByteArray, i: Int): Long = ByteBuffer.wrap(b, i, 4).int.toLong()
 
     private fun u32(b: ByteArray, i: Int) = ((b[i].toLong() and 0xFF) shl 24) or ((b[i + 1].toLong() and 0xFF) shl 16) or
         ((b[i + 2].toLong() and 0xFF) shl 8) or (b[i + 3].toLong() and 0xFF)
@@ -157,6 +186,7 @@ class FalschesLaufwerk : Rohr {
                 it[1] = 32
                 it[2] = ((if (loeschbar) 0x10 else 0) or discStatus).toByte()
                 it[3] = 1; it[4] = 1; it[5] = 1; it[6] = 1
+                it[17] = 97; it[18] = 26; it[19] = 66           // ATIP lead-in start 97:26:66 = LBA −11634
             }
             0x52 -> antwort = ByteArray(36).also {
                 it[2] = 1
@@ -175,7 +205,7 @@ class FalschesLaufwerk : Rohr {
             0x5A -> antwort = if ((cdb[2].toInt() and 0x3F) == 0x2A)
                 ByteArray(8 + 30).also { it[1] = 36; it[8] = 0x2A; it[9] = 28; it[8 + 6] = (ladeArt shl 5).toByte() }
             else ByteArray(8 + 52).also { it[1] = (6 + 52).toByte(); it[8] = 0x85.toByte(); it[9] = 50 }
-            0x55, 0x35, 0xBB -> Unit
+            0x55, 0x35, 0xBB, 0x5D -> Unit
             0x5B -> {
                 val f = cdb[2].toInt() and 0x07
                 geschlossen += f
@@ -193,6 +223,7 @@ class FalschesLaufwerk : Rohr {
             }
             0x43 -> when (cdb[2].toInt() and 0x0F) {
                 0 -> antwort = toc()
+                5 -> antwort = cdText()
                 4 -> if (atip == null) fehler(5, 0x24, 0) else antwort = ByteArray(28).also { it[1] = 26; it[6] = if (atip == true) 0x40 else 0 }
                 else -> antwort = ByteArray(12).also { ByteBuffer.wrap(it).putInt(8, sitzungStart.toInt()) }
             }

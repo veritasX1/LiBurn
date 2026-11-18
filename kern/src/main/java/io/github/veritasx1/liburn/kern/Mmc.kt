@@ -334,8 +334,8 @@ class Mmc(private val t: Transport) {
     }
 
     /** WRITE(10). While the drive's buffer is full it answers „long write in progress“ – then the same again shortly. */
-    fun schreiben(lba: Long, daten: ByteArray) {
-        val n = daten.size / 2048
+    fun schreiben(lba: Long, daten: ByteArray, blockGroesse: Int = 2048) {
+        val n = daten.size / blockGroesse
         val cdb = byteArrayOf(0x2A, 0, (lba shr 24).toByte(), (lba shr 16).toByte(), (lba shr 8).toByte(), lba.toByte(), 0,
             (n shr 8).toByte(), n.toByte(), 0)
         var versuche = 0
@@ -428,5 +428,35 @@ class Mmc(private val t: Transport) {
     fun letzteSitzungStart(): Long? = runCatching {
         val d = t.befehl(byteArrayOf(0x43, 0, 0x01, 0, 0, 0, 0, 0, 12, 0), Richtung.LESEN, 12)
         if (d.size >= 12) u32(d, 8) else null
+    }.getOrNull()
+
+    // ---------- B3: audio CD ----------
+
+    /** Write page for an audio CD at once: SAO (2), no next session, track mode 0 (audio), data block type 0 (2352 raw). */
+    fun audioParameter(test: Boolean = false) {
+        val d = modusLesen(0x05)
+        val s = 8 + u16(d, 6)
+        d[s] = (d[s].toInt() and 0x3F).toByte()
+        d[s + 2] = (0x40 or (if (test) 0x10 else 0) or 2).toByte()
+        d[s + 3] = 0
+        d[s + 4] = 0
+        d[s + 8] = 0
+        modusSetzen(d)
+    }
+
+    fun cueSheetSenden(cue: ByteArray) {
+        t.befehl(byteArrayOf(0x5D, 0, 0, 0, 0, 0, (cue.size shr 16).toByte(), (cue.size shr 8).toByte(), cue.size.toByte(), 0),
+            Richtung.SCHREIBEN, daten = cue, zeitMs = 60_000)
+    }
+
+    /** READ DISC INFORMATION as it is (the lead-in start for CD-Text). */
+    fun discInfoRoh(): ByteArray? = runCatching { t.befehl(byteArrayOf(0x51, 0, 0, 0, 0, 0, 0, 0, 34, 0), Richtung.LESEN, 34) }.getOrNull()
+
+    /** READ TOC format 5: the CD-Text packs read back, as text per type and track; null when there is none. */
+    fun cdTextLesen(): Map<Int, Map<Int, String>>? = runCatching {
+        val d = t.befehl(byteArrayOf(0x43, 0, 0x05, 0, 0, 0, 0, 0x20, 0, 0), Richtung.LESEN, 0x2000)
+        val n = minOf(d.size, u16(d, 0) + 2)
+        val packs = (4 until n - 17 step 18).map { d.copyOfRange(it, it + 18) }.filter { CdText.crcStimmt(it) || true }
+        if (packs.isEmpty()) null else CdText.lesen(packs)
     }.getOrNull()
 }
