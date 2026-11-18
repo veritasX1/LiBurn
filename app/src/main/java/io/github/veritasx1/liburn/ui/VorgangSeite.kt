@@ -46,9 +46,9 @@ fun VorgangSeite(m: BrennerModell) {
         GrosserTitel(if (v.gut == null) (v.kopf ?: tr("Brennen")) else if (v.gut) tr("Fertig") else tr("Nicht fertig"), Modifier.padding(top = 36.dp))
         val phase = when (v.phase) {
             Phase.VORBEREITEN -> tr("Vorbereiten")
-            Phase.FORMATIEREN -> tr("Scheibe vorbereiten (Formatieren)")
+            Phase.FORMATIEREN -> tr("Disk vorbereiten (Formatieren)")
             Phase.BRENNEN -> v.kopf ?: tr("Brennen")
-            Phase.ABSCHLIESSEN -> if (v.offen) tr("Spur schließen (Scheibe bleibt offen)") else tr("Abschließen")
+            Phase.ABSCHLIESSEN -> if (v.offen) tr("Spur schließen (Disk bleibt offen)") else tr("Abschließen")
             Phase.PRUEFEN -> tr("Prüfen")
             Phase.FERTIG -> tr("Fertig")
         }
@@ -81,7 +81,7 @@ fun VorgangSeite(m: BrennerModell) {
         }
     }
     if (frage && v.gut == null) {
-        BestaetigungsBlatt(tr("Brennen abbrechen?"), tr("Eine einmal beschreibbare Scheibe ist danach meist nicht mehr zu gebrauchen."),
+        BestaetigungsBlatt(tr("Brennen abbrechen?"), tr("Eine einmal beschreibbare Disk ist danach meist nicht mehr zu gebrauchen."),
             tr("Abbrechen"), tr("Weiterbrennen"), { frage = false }) { frage = false; m.abbrechen() }
     }
 }

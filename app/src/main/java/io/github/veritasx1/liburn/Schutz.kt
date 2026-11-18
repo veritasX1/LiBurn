@@ -37,11 +37,11 @@ object Schutz {
     }
 
     fun liesMich(archiv: String) = """
-        |Diese Scheibe ist mit einem Passwort geschützt (AES-256).
+        |Diese Disk ist mit einem Passwort geschützt (AES-256).
         |
         |Alle Dateien liegen verschlüsselt in „$archiv“ – auch ihre Namen.
         |Öffnen:
-        |  • Handy: LiBurn → „Verschlüsselte Scheibe öffnen …“ (Passwort oder Fingerabdruck)
+        |  • Handy: LiBurn → „Verschlüsselte Disk öffnen …“ (Passwort oder Fingerabdruck)
         |  • Windows / Linux: 7-Zip (www.7-zip.org) – Doppelklick, Passwort eingeben
         |  • Mac: Keka oder The Unarchiver
         |Ohne das Passwort lässt sich nichts davon lesen – auch nicht von LiBurn.

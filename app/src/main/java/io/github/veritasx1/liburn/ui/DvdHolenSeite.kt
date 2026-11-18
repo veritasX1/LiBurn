@@ -56,7 +56,7 @@ fun DvdHolenSeite(m: BrennerModell) {
                 return@Column
             }
             Abschnitt(m.dvdName.ifBlank { null } ?: tr("Eingelegte DVD"), fuss = m.dvdHinweis ?: tr("Eigene Aufnahmen vom Camcorder: DVD-Video, DVD-VR oder AVCHD. Kopiergeschützte DVDs liest LiBurn nicht.") + " " +
-                tr("8-cm-Scheiben (Mini-DVD vom Camcorder) passen nur in Laufwerke mit Schublade und 8-cm-Mulde – nie in ein Slot-Laufwerk stecken.")) {
+                tr("8-cm-Disks (Mini-DVD vom Camcorder) passen nur in Laufwerke mit Schublade und 8-cm-Mulde – nie in ein Slot-Laufwerk stecken.")) {
                 if (m.dvdLiest) { Zeile(tr("Die DVD wird gelesen …"), trenner = false); Fortschritt(-1f, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) }
                 if (titel != null && titel.size > 1) {
                     val alle = m.dvdWahl.size == titel.size

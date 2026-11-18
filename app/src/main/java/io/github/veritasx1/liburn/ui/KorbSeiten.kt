@@ -49,7 +49,7 @@ fun TeilenSeite(m: BrennerModell) {
                 }
                 m.geteilt.forEachIndexed { i, w -> Zeile(w.name, groesse(w.groesse), trenner = i < m.geteilt.lastIndex) }
             }
-            Abschnitt(tr("Name der Scheibe"), fuss = tr("So heißt die Scheibe am Computer.")) {
+            Abschnitt(tr("Name der Disk"), fuss = tr("So heißt die Disk am Computer.")) {
                 NamensFeld(m.geteiltName, m.heute()) { m.geteiltName = it }
             }
             SchutzAbschnitt(m)
@@ -62,7 +62,7 @@ fun TeilenSeite(m: BrennerModell) {
                 Zeile(tr("Jetzt brennen (bleibt offen)"), farbe = p.blue, aktiv = m.geteilt.isNotEmpty() && passt && m.lage == Lage.Bereit && kopie == null && schutzBereit(m)) { mitSchutz(ctx, m) { m.geteiltBrennen() } }
                 Zeile(tr("In den Brennkorb"), farbe = p.blue, aktiv = m.geteilt.isNotEmpty() && kopie == null, trenner = false) { m.geteiltInDenKorb() }
             }
-            if (m.lage != Lage.Bereit) Abschnitt(null, fuss = tr("Zum Brennen den Brenner anschließen und eine Scheibe einlegen.")) {
+            if (m.lage != Lage.Bereit) Abschnitt(null, fuss = tr("Zum Brennen den Brenner anschließen und eine Disk einlegen.")) {
                 Zeile(tr("Kein Brenner bereit"), trenner = false, aktiv = false)
             }
         }
@@ -86,14 +86,14 @@ fun KorbSeite(m: BrennerModell) {
             Abschnitt(objekte(k.eintraege.size) + " · " + groesse(k.groesse),
                 fuss = when {
                     md == null -> tr("Keine CD oder DVD eingelegt.")
-                    frei == null -> tr("Auf diese Scheibe lässt sich nichts mehr brennen.")
+                    frei == null -> tr("Auf diese Disk lässt sich nichts mehr brennen.")
                     !passt -> tr("Passt nicht – {g} zu viel.", "g" to groesse(k.groesse - frei * 2048))
                     else -> tr("{art} · noch {g} frei", "art" to md.artGenau, "g" to groesse(frei * 2048 - k.groesse))
                 }) {
                 if (k.eintraege.isEmpty()) Zeile(tr("Der Brennkorb ist leer. Fotos, Videos und Dateien kommen über „Teilen → LiBurn“ hinein."), aktiv = false, trenner = false)
                 k.eintraege.toList().forEachIndexed { i, e -> Zeile(e.name, groesse(e.groesse), trenner = i < k.eintraege.lastIndex) }
             }
-            Abschnitt(tr("Name der Scheibe"), fuss = tr("So heißt die Scheibe am Computer. Bei einer weiteren Sitzung gilt der neue Name.")) {
+            Abschnitt(tr("Name der Disk"), fuss = tr("So heißt die Disk am Computer. Bei einer weiteren Sitzung gilt der neue Name.")) {
                 NamensFeld(k.name, m.heute()) { k.benennen(it) }
             }
             SchutzAbschnitt(m)
@@ -126,6 +126,6 @@ fun NamensFeld(wert: String, vorgabe: String, aendern: (String) -> Unit) {
         if (wert.isEmpty()) androidx.compose.foundation.text.BasicText(vorgabe, style = style(17f, 400, p.tertiary))
         androidx.compose.foundation.text.BasicTextField(wert, { aendern(it.take(32)) }, singleLine = true, textStyle = style(17f, 400, p.label),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(p.blue),
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = tr("Name der Scheibe") })
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = tr("Name der Disk") })
     }
 }

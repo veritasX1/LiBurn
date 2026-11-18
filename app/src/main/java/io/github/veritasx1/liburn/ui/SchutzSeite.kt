@@ -114,13 +114,13 @@ fun OeffnenSeite(m: BrennerModell) {
     LaunchedEffect(m.lage) { if (m.lage == Lage.Bereit && m.behaelter == null && !m.behaelterLiest) m.behaelterSuchen() }
     val bh = m.behaelter
     Column(Modifier.fillMaxSize().background(p.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
-        NavLeiste(tr("LiBurn"), tr("Verschlüsselte Scheibe"), { m.seite = Seite.START })
+        NavLeiste(tr("LiBurn"), tr("Verschlüsselte Disk"), { m.seite = Seite.START })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.navigationBars)
             .windowInsetsPadding(WindowInsets.ime).padding(bottom = 24.dp)) {
-            Abschnitt(tr("Auf der Scheibe"), fuss = m.behaelterHinweis ?: if (bh != null) tr("Die Dateien kommen entschlüsselt in einen neuen Ordner, den du wählst.") else null) {
+            Abschnitt(tr("Auf der Disk"), fuss = m.behaelterHinweis ?: if (bh != null) tr("Die Dateien kommen entschlüsselt in einen neuen Ordner, den du wählst.") else null) {
                 when {
                     bh != null -> Zeile(bh.name, if (m.behaelterLiest) tr("prüfe …") else groesse(bh.groesse), trenner = false)
-                    m.behaelterLiest -> Zeile(tr("Die Scheibe wird gelesen …"), trenner = false)
+                    m.behaelterLiest -> Zeile(tr("Die Disk wird gelesen …"), trenner = false)
                     else -> Zeile(tr("Erneut lesen"), farbe = p.blue, trenner = false) { m.behaelterSuchen() }
                 }
             }
@@ -130,7 +130,7 @@ fun OeffnenSeite(m: BrennerModell) {
                 val cipher = remember(bh.kennung) { Schutz.zumHolen(c, bh.kennung) }
                 if (cipher != null) Abschnitt(null) {
                     Zeile(tr("Mit Fingerabdruck öffnen …"), farbe = p.blue, trenner = false) {
-                        Schutz.fragen(c, tr("Scheibe öffnen"), cipher, { cc ->
+                        Schutz.fragen(c, tr("Disk öffnen"), cipher, { cc ->
                             runCatching { Schutz.holen(c, bh.kennung, cc) }.onSuccess { fertigesPw = it; ziel.launch(null) }
                                 .onFailure { m.behaelterHinweis = tr("Fingerabdruck ging nicht.") }
                         }) { m.behaelterHinweis = it }

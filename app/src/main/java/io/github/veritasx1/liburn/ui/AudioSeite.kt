@@ -117,7 +117,7 @@ fun AudioSeite(m: BrennerModell) {
                     Zeile(tr("Titel hinzufügen …"), farbe = p.blue, trenner = false) { dateien.launch(arrayOf("audio/*")) }
                 }
 
-                Abschnitt(tr("Album"), fuss = tr("Steht als CD-Text auf der Scheibe – Autoradios und viele Spieler zeigen ihn an.")) {
+                Abschnitt(tr("Album"), fuss = tr("Steht als CD-Text auf der Disk – Autoradios und viele Spieler zeigen ihn an.")) {
                     Eingabe(tr("Titel des Albums"), a.album) { a.album = it }
                     Eingabe(tr("Interpret"), a.interpret, trenner = false) { a.interpret = it }
                 }

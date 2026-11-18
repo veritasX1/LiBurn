@@ -66,7 +66,7 @@ object AlteSitzung {
                 val ext = mutableListOf(s.lba to s.laenge)
                 var j = i
                 while (saetze[j].mehr && j + 1 < saetze.size) { j++; ext += saetze[j].lba to saetze[j].laenge }
-                ziel.kinder += Datei(s.name, ext.sumOf { it.second }, s.zeit, { throw IllegalStateException("liegt schon auf der Scheibe") }, ext)
+                ziel.kinder += Datei(s.name, ext.sumOf { it.second }, s.zeit, { throw IllegalStateException("liegt schon auf der Disk") }, ext)
                 i = j + 1
             }
         }

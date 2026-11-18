@@ -280,11 +280,11 @@ class BrennerModell(private val context: Context) {
             val e = runCatching {
                 b.mmc.medium() ?: throw IllegalStateException(tr("Keine CD oder DVD eingelegt"))
                 val start = b.mmc.letzteSitzungStart() ?: 0L
-                val baum = AlteSitzung.lesen({ l, n -> b.mmc.lesen(l, n) }, start) ?: throw IllegalStateException(tr("Auf der Scheibe sind keine Dateien."))
+                val baum = AlteSitzung.lesen({ l, n -> b.mmc.lesen(l, n) }, start) ?: throw IllegalStateException(tr("Auf der Disk sind keine Dateien."))
                 fun suchen(o: Ordner): io.github.veritasx1.liburn.kern.Datei? =
                     o.kinder.filterIsInstance<io.github.veritasx1.liburn.kern.Datei>().firstOrNull { it.name.endsWith(".7z", true) }
                         ?: o.kinder.filterIsInstance<Ordner>().firstNotNullOfOrNull { suchen(it) }
-                val d = suchen(baum) ?: throw IllegalStateException(tr("Auf dieser Scheibe ist nichts verschlüsselt."))
+                val d = suchen(baum) ?: throw IllegalStateException(tr("Auf dieser Disk ist nichts verschlüsselt."))
                 val lesen = extentLeser(b, d.alteExtents.orEmpty())
                 Behaelter(d.name, d.groesse, io.github.veritasx1.liburn.kern.SiebenZipLeser.kennung(lesen), lesen)
             }
@@ -488,7 +488,7 @@ class BrennerModell(private val context: Context) {
                 vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = ok && ergebnis.getOrNull() != false, hinweis = null,
                     ergebnis = ergebnis.fold(
                         { p -> when (p) { true -> tr("Gebrannt. Der CD-Text ist zurückgelesen und stimmt."); false -> tr("Gebrannt, aber der CD-Text kam nicht an. Die Musik ist trotzdem drauf."); null -> tr("Gebrannt.") } },
-                        { e -> if (e is Abgebrochen) tr("Abgebrochen. Eine einmal beschreibbare Scheibe ist danach meist nicht mehr zu gebrauchen.") else tr("Brennen ging nicht: {grund}", "grund" to tr(e.message ?: e.toString())) }))
+                        { e -> if (e is Abgebrochen) tr("Abgebrochen. Eine einmal beschreibbare Disk ist danach meist nicht mehr zu gebrauchen.") else tr("Brennen ging nicht: {grund}", "grund" to tr(e.message ?: e.toString())) }))
                 mediumPruefen()
             }
         }
@@ -632,7 +632,7 @@ class BrennerModell(private val context: Context) {
                         { ok -> if (ok && isoZiel != null) tr("Video-DVD als ISO-Datei gesichert.")
                                 else if (ok) (if (weitereDvds.isEmpty()) tr("Video-DVD gebrannt und geprüft – sie läuft im DVD-Spieler.")
                                          else tr("DVD {n} fertig. Für den Rest bitte die nächste DVD einlegen.", "n" to 1))
-                                else tr("Gebrannt, aber beim Prüfen weicht etwas ab. Die Scheibe besser nicht verwenden.") },
+                                else tr("Gebrannt, aber beim Prüfen weicht etwas ab. Die Disk besser nicht verwenden.") },
                         { e -> if (e is Abgebrochen) tr("Abgebrochen.") else tr("Video-DVD ging nicht: {grund}", "grund" to tr(e.message ?: e.toString())) }))
                 if (!gut) weitereDvds = emptyList()
                 mediumPruefen()
@@ -716,7 +716,7 @@ class BrennerModell(private val context: Context) {
                 } else {
                     val m2 = b!!.mmc.medium() ?: throw IllegalStateException(tr("Keine CD oder DVD eingelegt"))
                     val abbild = dateiAbbild(iso)
-                    if (m2.freieBloecke in 1 until abbild.bloecke) throw IllegalStateException(tr("Die HD-Disc passt nicht auf diese Scheibe."))
+                    if (m2.freieBloecke in 1 until abbild.bloecke) throw IllegalStateException(tr("Die HD-Disc passt nicht auf diese Disk."))
                     val bv = Brennvorgang(b.mmc, beobachter(), abbruch)
                     val sha = bv.brennen(m2, abbild, 0, true, optionen.tempoKBs)
                     bv.pruefen(0, abbild.bloecke, sha)
@@ -733,7 +733,7 @@ class BrennerModell(private val context: Context) {
                         { ok -> if (ok && isoZiel != null) tr("HD-Disc als ISO-Datei gesichert.")
                                 else if (ok) (if (weitereDvds.isEmpty()) tr("HD-Disc gebrannt und geprüft – sie läuft in Blu-ray-Spielern und am Rechner, nicht in DVD-Spielern.")
                                          else tr("DVD {n} fertig. Für den Rest bitte die nächste DVD einlegen.", "n" to 1))
-                                else tr("Gebrannt, aber beim Prüfen weicht etwas ab. Die Scheibe besser nicht verwenden.") },
+                                else tr("Gebrannt, aber beim Prüfen weicht etwas ab. Die Disk besser nicht verwenden.") },
                         { e -> if (e is Abgebrochen) tr("Abgebrochen.") else tr("HD-Disc ging nicht: {grund}", "grund" to tr(e.message ?: e.toString())) }))
                 if (!gut) weitereDvds = emptyList()
                 mediumPruefen()
@@ -772,7 +772,7 @@ class BrennerModell(private val context: Context) {
                 e.onSuccess { (name, titel) ->
                     dvdName = name; dvdTitel = titel
                     dvdWahl.addAll(titel.map { it.nummer })
-                    if (titel.isEmpty()) dvdHinweis = tr("Auf dieser Scheibe ist kein Video (DVD-Video oder DVD-VR).")
+                    if (titel.isEmpty()) dvdHinweis = tr("Auf dieser Disk ist kein Video (DVD-Video oder DVD-VR).")
                     // the stills one after the other, while the list is already there
                     faden.execute {
                         for (t in titel) DvdRippen.vorschau(context, b.mmc, t)?.let { bild -> haupt.post { vorschauen[t.nummer] = bild.asImageBitmap() } }
@@ -807,7 +807,7 @@ class BrennerModell(private val context: Context) {
                     } catch (x: Abgebrochen) { throw x } catch (x: Exception) {
                         // Michelle 18.11.: one unreadable title does not stop the others – it is said in plain words
                         android.util.Log.w("LiBurn", "Titel ${t.nummer}", x)
-                        nichtGeholt += if (x is DvdRippen.Unlesbar) tr("Titel {n} ließ sich nicht lesen – die Scheibe ist dort beschädigt.", "n" to t.nummer)
+                        nichtGeholt += if (x is DvdRippen.Unlesbar) tr("Titel {n} ließ sich nicht lesen – die Disk ist dort beschädigt.", "n" to t.nummer)
                             else tr("Titel {n}: {grund}", "n" to t.nummer, "grund" to tr(x.message ?: x.toString()))
                         return@forEachIndexed
                     }
@@ -910,14 +910,14 @@ class BrennerModell(private val context: Context) {
         val m = medium ?: return
         if (m.profil in setOf(0x1B, 0x2B)) {
             abbruch.set(false)
-            vorgang = Vorgang(tr("Scheibe abschließen"), Phase.ABSCHLIESSEN)
+            vorgang = Vorgang(tr("Disk abschließen"), Phase.ABSCHLIESSEN)
             seite = Seite.VORGANG
             faden.execute {
                 val e = runCatching { Brennvorgang(b.mmc, beobachter(), abbruch).abschliessen(m) }.exceptionOrNull()
                 haupt.post {
                     if (e?.message == Brennvorgang.NICHT_ABGESCHLOSSEN) { vorgang = null; letzteSitzungSchreiben(b) }
                     else vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = e == null,
-                        ergebnis = if (e == null) tr("Abgeschlossen – die Scheibe läuft jetzt in jedem Laufwerk.") else tr("Abschließen ging nicht: {grund}", "grund" to tr(e.message ?: "")))
+                        ergebnis = if (e == null) tr("Abgeschlossen – die Disk läuft jetzt in jedem Laufwerk.") else tr("Abschließen ging nicht: {grund}", "grund" to tr(e.message ?: "")))
                     mediumPruefen()
                 }
             }
@@ -926,13 +926,13 @@ class BrennerModell(private val context: Context) {
 
     private fun letzteSitzungSchreiben(b: Brenner) {
         // Michelle 18.11. (tablet ANR): the drive is asked on the USB thread, never on the main thread
-        vorgang = Vorgang(tr("Scheibe abschließen"), Phase.VORBEREITEN)
+        vorgang = Vorgang(tr("Disk abschließen"), Phase.VORBEREITEN)
         seite = Seite.VORGANG
         faden.execute {
             val name = runCatching { b.mmc.letzteSitzungStart()?.let { Brennvorgang(b.mmc).volumenName(it) } }.getOrNull() ?: tr("Daten")
             haupt.post {
                 datenBrennen(Ordner("", System.currentTimeMillis()), name, abschliessen = true, pruefen = true) {}
-                vorgang = vorgang?.copy(titel = tr("Scheibe abschließen"))
+                vorgang = vorgang?.copy(titel = tr("Disk abschließen"))
             }
         }
     }
@@ -964,8 +964,8 @@ class BrennerModell(private val context: Context) {
                 if (ergebnis.isSuccess && ergebnis.getOrNull() != false) nachErfolg()
                 vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = ergebnis.isSuccess && ergebnis.getOrNull() != false,
                     ergebnis = ergebnis.fold(
-                        { ok -> when (ok) { true -> tr("Gebrannt und geprüft – alles stimmt."); false -> tr("Gebrannt, aber beim Prüfen weicht etwas ab. Die Scheibe besser nicht verwenden."); null -> tr("Gebrannt.") } },
-                        { e -> if (e is Abgebrochen) tr("Abgebrochen. Eine einmal beschreibbare Scheibe ist danach meist nicht mehr zu gebrauchen.") else tr("Brennen ging nicht: {grund}", "grund" to tr(e.message ?: e.toString())) }))
+                        { ok -> when (ok) { true -> tr("Gebrannt und geprüft – alles stimmt."); false -> tr("Gebrannt, aber beim Prüfen weicht etwas ab. Die Disk besser nicht verwenden."); null -> tr("Gebrannt.") } },
+                        { e -> if (e is Abgebrochen) tr("Abgebrochen. Eine einmal beschreibbare Disk ist danach meist nicht mehr zu gebrauchen.") else tr("Brennen ging nicht: {grund}", "grund" to tr(e.message ?: e.toString())) }))
                 mediumPruefen()
             }
         }
@@ -1014,10 +1014,10 @@ class BrennerModell(private val context: Context) {
 
     private fun inhaltLesen(b: Brenner): Inhalt {
         val m = b.mmc.medium() ?: throw IllegalStateException(tr("Keine CD oder DVD eingelegt"))
-        if (m.zustand == Zustand.LEER) throw IllegalStateException(tr("Die Scheibe ist leer."))
+        if (m.zustand == Zustand.LEER) throw IllegalStateException(tr("Die Disk ist leer."))
         // protected discs (CSS) are not read – § 95a UrhG, no exception for a private copy
         if (!m.istCd && (b.mmc.kopierschutz() ?: 0) != 0)
-            throw IllegalStateException(tr("Diese Scheibe ist kopiergeschützt. LiBurn sichert und kopiert nur Scheiben ohne Kopierschutz."))
+            throw IllegalStateException(tr("Diese Disk ist kopiergeschützt. LiBurn sichert und kopiert nur Disks ohne Kopierschutz."))
         if (m.audioSpuren > 0 && m.datenSpuren > 0) throw IllegalStateException(tr("CDs mit Musik und Daten zusammen kann LiBurn noch nicht sichern."))
         if (m.istAudioCd) {
             val toc = b.mmc.inhaltsverzeichnis()
@@ -1028,12 +1028,12 @@ class BrennerModell(private val context: Context) {
             return Inhalt(true, toc.ende, cue.album.ifBlank { tr("Audio-CD") }, cue)
         }
         val bloecke = b.mmc.kapazitaet()
-        if (bloecke <= 0) throw IllegalStateException(tr("Die Scheibe ist leer."))
+        if (bloecke <= 0) throw IllegalStateException(tr("Die Disk ist leer."))
         val name = runCatching { Brennvorgang(b.mmc).volumenName(0) }.getOrNull()?.trim()?.ifBlank { null } ?: heute()
         return Inhalt(false, bloecke, name, null)
     }
 
-    private fun dateiName(s: String) = s.replace(Regex("""[\\/:*?"<>|]+"""), "_").trim().take(60).ifBlank { "Scheibe" }
+    private fun dateiName(s: String) = s.replace(Regex("""[\\/:*?"<>|]+"""), "_").trim().take(60).ifBlank { "Disk" }
 
     /** Progress into the page and the notification – at most every half percent. */
     private fun melder(): (Long, Long) -> Unit {
@@ -1055,7 +1055,7 @@ class BrennerModell(private val context: Context) {
     fun scheibeSichern(baum: Uri) {
         val b = brenner ?: return
         abbruch.set(false)
-        vorgang = Vorgang(tr("Scheibe sichern"), brennt = false, kopf = tr("Sichern"))
+        vorgang = Vorgang(tr("Disk sichern"), brennt = false, kopf = tr("Sichern"))
         seite = Seite.VORGANG
         BrennDienst.starten(context, vorgang!!.titel)
         faden.execute {
@@ -1079,7 +1079,7 @@ class BrennerModell(private val context: Context) {
                 }
             }.exceptionOrNull()
             if (e != null) angelegt.forEach { runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, it) } }
-            if (e != null) android.util.Log.w("LiBurn", "Scheibe sichern", e)
+            if (e != null) android.util.Log.w("LiBurn", "Disk sichern", e)
             haupt.post {
                 BrennDienst.beenden(context)
                 vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = e == null, hinweis = null, ergebnis = when {
@@ -1102,7 +1102,7 @@ class BrennerModell(private val context: Context) {
         val b = brenner ?: return
         kopieWeg()
         abbruch.set(false)
-        vorgang = Vorgang(tr("Scheibe kopieren"), kopf = tr("Kopieren"))
+        vorgang = Vorgang(tr("Disk kopieren"), kopf = tr("Kopieren"))
         seite = Seite.VORGANG
         BrennDienst.starten(context, vorgang!!.titel)
         faden.execute {
@@ -1113,7 +1113,7 @@ class BrennerModell(private val context: Context) {
                 if (android.os.StatFs(ordner.path).availableBytes < bytes + (200L shl 20))
                     throw IllegalStateException(tr("Auf dem Handy ist zu wenig Platz: {n} nötig.", "n" to groesse(bytes)))
                 haupt.post { vorgang = vorgang?.copy(titel = tr("„{name}“ kopieren", "name" to inh.name), phase = Phase.VORBEREITEN,
-                    hinweis = tr("Die Scheibe wird ins Handy gelesen …"), gesamt = inh.bloecke) }
+                    hinweis = tr("Die Disk wird ins Handy gelesen …"), gesamt = inh.bloecke) }
                 val datei = File(ordner, "abbild.bin")
                 val sha = java.security.MessageDigest.getInstance("SHA-256")
                 val fehler = java.security.DigestOutputStream(datei.outputStream(), sha).buffered(1 shl 20).use { aus ->
@@ -1155,7 +1155,7 @@ class BrennerModell(private val context: Context) {
                 val jetzt = runCatching { if (b.mmc.bereit() == null) b.mmc.medium() else null }.getOrNull()
                 val hinweis = when {
                     jetzt == null -> tr("Jetzt einen Rohling einlegen ({art}).", "art" to if (k.audio) "CD-R" else if (k.bloecke > Platz.CD) "DVD" else tr("CD oder DVD"))
-                    jetzt.zustand != Zustand.LEER -> tr("Diese Scheibe ist nicht leer – bitte einen leeren Rohling einlegen.")
+                    jetzt.zustand != Zustand.LEER -> tr("Diese Disk ist nicht leer – bitte einen leeren Rohling einlegen.")
                     k.audio && !jetzt.istCd -> tr("Für eine Audio-CD braucht es eine CD-R.")
                     jetzt.freieBloecke in 1 until (if (k.audio) k.bloecke + 150 else k.bloecke) ->
                         tr("Der Rohling ist zu klein – bitte einen größeren einlegen.")
@@ -1218,7 +1218,7 @@ class BrennerModell(private val context: Context) {
             val ok = e.isSuccess && e.getOrNull() != false
             vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = ok, hinweis = null, brennt = true, nochmal = ok && kopie != null,
                 ergebnis = e.fold(
-                    { p -> when (p) { true -> tr("Kopie gebrannt und geprüft – alles stimmt."); false -> tr("Gebrannt, aber beim Prüfen weicht etwas ab. Die Scheibe besser nicht verwenden."); null -> tr("Kopie gebrannt.") } },
+                    { p -> when (p) { true -> tr("Kopie gebrannt und geprüft – alles stimmt."); false -> tr("Gebrannt, aber beim Prüfen weicht etwas ab. Die Disk besser nicht verwenden."); null -> tr("Kopie gebrannt.") } },
                     { x -> if (x is Abgebrochen) tr("Abgebrochen.") else tr("Brennen ging nicht: {grund}", "grund" to tr(x.message ?: x.toString())) }))
             if (!ok && e.exceptionOrNull() is Abgebrochen) kopieWeg()
             mediumPruefen()

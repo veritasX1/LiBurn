@@ -109,7 +109,7 @@ fun VideoSeite(m: BrennerModell) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.navigationBars)
                 .windowInsetsPadding(WindowInsets.ime).padding(bottom = 24.dp)) {
                 // card B8 point 4: which kind of disc – with what it plays in
-                Abschnitt(tr("Art der Scheibe"), fuss = if (hd)
+                Abschnitt(tr("Art der Disk"), fuss = if (hd)
                     tr("HD-Disc (AVCHD): volle HD-Auflösung. Läuft in Blu-ray-Spielern, auf der PlayStation und am Rechner – nicht in normalen DVD-Spielern.")
                     else tr("Video-DVD: läuft in jedem DVD- und Blu-ray-Spieler, in DVD-Auflösung.")) {
                     Zeile(tr("Video-DVD"), tr("DVD-Spieler"), zeichen = if (!hd) Zeichen.HAKEN else null) { v.art = io.github.veritasx1.liburn.DiscArt.VIDEO_DVD }

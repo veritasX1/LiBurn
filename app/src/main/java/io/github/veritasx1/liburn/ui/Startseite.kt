@@ -118,8 +118,8 @@ fun Startseite(m: BrennerModell) {
             m.loeschen(schnell)
         }
         // card 3134a49e: close an open disc later
-        if (abschliessenFrage) BestaetigungsBlatt(tr("Scheibe abschließen?"),
-            tr("Danach lässt sich nichts mehr dazubrennen. Dafür liest jedes Laufwerk die Scheibe, auch alte CD- und DVD-Spieler."),
+        if (abschliessenFrage) BestaetigungsBlatt(tr("Disk abschließen?"),
+            tr("Danach lässt sich nichts mehr dazubrennen. Dafür liest jedes Laufwerk die Disk, auch alte CD- und DVD-Spieler."),
             tr("Abschließen"), tr("Abbrechen"), { abschliessenFrage = false }) { abschliessenFrage = false; m.scheibeAbschliessen() }
     }
 }
@@ -150,7 +150,7 @@ private fun Bereit(m: BrennerModell, loeschen: () -> Unit, abschliessen: () -> U
     val fuss = when {
         md?.profil == 0x1A -> tr("DVD+RW wird beim Brennen einfach überschrieben – Löschen ist nicht nötig.")
         md == null -> null
-        md.zustand == Zustand.ABGESCHLOSSEN && !md.kannLoeschen -> tr("Diese Scheibe ist abgeschlossen – auf sie lässt sich nichts mehr brennen.")
+        md.zustand == Zustand.ABGESCHLOSSEN && !md.kannLoeschen -> tr("Diese Disk ist abgeschlossen – auf sie lässt sich nichts mehr brennen.")
         else -> null
     }
     Abschnitt(tr("Medium"), fuss = fuss) {
@@ -188,10 +188,10 @@ private fun BrennenAbschnitt(m: BrennerModell) {
     }
     // Olaf 18.11.: keep a disc as a file, or burn it anew
     val voll = md != null && md.zustand != Zustand.LEER
-    Abschnitt(tr("Sichern und kopieren"), fuss = tr("Audio-CDs werden BIN und CUE mit CD-Text, alle anderen Scheiben eine ISO-Datei. Kopieren geht mit einem Laufwerk: erst lesen, dann den Rohling einlegen. Kopiergeschützte Scheiben liest LiBurn nicht.")) {
-        Zeile(tr("Scheibe als Datei sichern …"), farbe = p.blue, aktiv = m.arbeit == null && voll) { sichernNach.launch(null) }
-        Zeile(tr("Scheibe kopieren …"), farbe = p.blue, aktiv = m.arbeit == null && voll) { m.scheibeKopieren() }
-        Zeile(tr("Verschlüsselte Scheibe öffnen …"), farbe = p.blue, aktiv = m.arbeit == null && voll, trenner = false) { m.seite = Seite.OEFFNEN }
+    Abschnitt(tr("Sichern und kopieren"), fuss = tr("Audio-CDs werden BIN und CUE mit CD-Text, alle anderen Disks eine ISO-Datei. Kopieren geht mit einem Laufwerk: erst lesen, dann den Rohling einlegen. Kopiergeschützte Disks liest LiBurn nicht.")) {
+        Zeile(tr("Disk als Datei sichern …"), farbe = p.blue, aktiv = m.arbeit == null && voll) { sichernNach.launch(null) }
+        Zeile(tr("Disk kopieren …"), farbe = p.blue, aktiv = m.arbeit == null && voll) { m.scheibeKopieren() }
+        Zeile(tr("Verschlüsselte Disk öffnen …"), farbe = p.blue, aktiv = m.arbeit == null && voll, trenner = false) { m.seite = Seite.OEFFNEN }
     }
 
 }
@@ -257,10 +257,10 @@ private fun LoeschBlatt(offen: Boolean, md: Medium?, abbrechen: () -> Unit, los:
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.material)) {
                     BasicText(tr("{art} löschen?", "art" to (md?.artGenau ?: "")), style = style(13f, 600, p.secondary).copy(textAlign = TextAlign.Center),
                         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp))
-                    BasicText(tr("Alles auf der Scheibe geht verloren."), style = style(13f, 400, p.secondary).copy(textAlign = TextAlign.Center),
+                    BasicText(tr("Alles auf der Disk geht verloren."), style = style(13f, 400, p.secondary).copy(textAlign = TextAlign.Center),
                         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 14.dp))
                     BlattKnopf(tr("Schnell löschen (etwa eine Minute)"), p.red) { los(true) }
-                    BlattKnopf(tr("Vollständig löschen (dauert so lange, wie die Scheibe lang ist)"), p.red) { los(false) }
+                    BlattKnopf(tr("Vollständig löschen (dauert so lange, wie die Disk lang ist)"), p.red) { los(false) }
                 }
                 Box(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.cell)) {
                     BlattKnopf(tr("Abbrechen"), p.blue, fett = true, trenner = false, onClick = abbrechen)

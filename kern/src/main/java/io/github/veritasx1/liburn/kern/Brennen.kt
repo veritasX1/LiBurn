@@ -87,9 +87,9 @@ class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = ob
     fun brennen(m: Medium, abbild: Abbild, start: Long, abschliessen: Boolean, tempoKBs: Int? = null): ByteArray {
         beobachter.phase(Phase.VORBEREITEN)
         if (m.zustand == Zustand.ABGESCHLOSSEN && m.profil !in setOf(0x1A, 0x13, 0x12))
-            throw IllegalStateException("Die Scheibe ist abgeschlossen")
+            throw IllegalStateException("Die Disk ist abgeschlossen")
         if (m.freieBloecke in 1 until abbild.bloecke && m.profil !in setOf(0x1A, 0x13))
-            throw IllegalStateException("Zu groß für die Scheibe")
+            throw IllegalStateException("Zu groß für die Disk")
         mmc.tempoSetzen(tempoKBs)
         val profil = m.profil
         offeneSpurSchliessen(m)
@@ -214,7 +214,7 @@ class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = ob
     }.getOrNull()
 
     companion object {
-        const val NICHT_ABGESCHLOSSEN = "Die Scheibe ist danach noch offen."
+        const val NICHT_ABGESCHLOSSEN = "Die Disk ist danach noch offen."
         /** 32 blocks (64 KiB) per WRITE(10) – a size every drive takes. */
         const val SCHREIB_BLOECKE = 32
         const val LESE_BLOECKE = 32

@@ -128,7 +128,7 @@ class MmcTest {
             mmc.loeschen(schnell = true)
             fail()
         } catch (e: ScsiFehler) {
-            assertEquals("Diese Scheibe lässt sich nicht löschen.", e.message)
+            assertEquals("Diese Disk lässt sich nicht löschen.", e.message)
         }
     }
 

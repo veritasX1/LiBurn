@@ -92,7 +92,7 @@ fun DatenSeite(m: BrennerModell) {
                 PlatzBalken(bloecke, frei ?: if (md?.istDvd == true) Platz.DVD else Platz.CD, zuGross)
             }
 
-            Abschnitt(tr("Inhalt"), fuss = if (md?.zustand == Zustand.ANGEFANGEN) tr("Auf der Scheibe ist schon etwas – es kommt als weitere Sitzung dazu, die bisherigen Dateien bleiben sichtbar.") else null) {
+            Abschnitt(tr("Inhalt"), fuss = if (md?.zustand == Zustand.ANGEFANGEN) tr("Auf der Disk ist schon etwas – es kommt als weitere Sitzung dazu, die bisherigen Dateien bleiben sichtbar.") else null) {
                 if (pr.eintraege.isEmpty() && pr.liest == 0) Zeile(tr("Noch nichts ausgewählt"), aktiv = false)
                 pr.eintraege.toList().forEach { w ->
                     EintragZeile(w.name, if (w.ordner) tr("{n} Dateien · {g}", "n" to w.anzahl, "g" to groesse(w.groesse)) else groesse(w.groesse),
@@ -107,20 +107,20 @@ fun DatenSeite(m: BrennerModell) {
                 Zeile(tr("Ordner hinzufügen …"), farbe = p.blue, trenner = false) { ordner.launch(null) }
             }
 
-            Abschnitt(tr("Name der Scheibe"), fuss = tr("So heißt die Scheibe am Computer.")) {
+            Abschnitt(tr("Name der Disk"), fuss = tr("So heißt die Disk am Computer.")) {
                 Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
                     if (pr.name.isEmpty()) BasicText(tr("Daten"), style = style(17f, 400, p.tertiary))
                     BasicTextField(pr.name, { pr.name = it.take(32) }, singleLine = true, textStyle = style(17f, 400, p.label),
-                        cursorBrush = SolidColor(p.blue), modifier = Modifier.fillMaxWidth().semantics { contentDescription = tr("Name der Scheibe") })
+                        cursorBrush = SolidColor(p.blue), modifier = Modifier.fillMaxWidth().semantics { contentDescription = tr("Name der Disk") })
                 }
             }
 
             SchutzAbschnitt(m)
             val opt = m.optionen
-            Abschnitt(tr("Brennen"), fuss = if (opt.abschliessen) tr("Abgeschlossen läuft die Scheibe in jedem Laufwerk. Offen lässt sich später mehr dazubrennen.")
-                                           else tr("Offen lässt sich später mehr dazubrennen – manche alten Geräte lesen solche Scheiben nicht.") + " " + sitzungsHinweis(md)) {
+            Abschnitt(tr("Brennen"), fuss = if (opt.abschliessen) tr("Abgeschlossen läuft die Disk in jedem Laufwerk. Offen lässt sich später mehr dazubrennen.")
+                                           else tr("Offen lässt sich später mehr dazubrennen – manche alten Geräte lesen solche Disks nicht.") + " " + sitzungsHinweis(md)) {
                 Zeile(tr("Tempo"), tempoText(opt.tempoKBs, md?.istCd != false), onClick = { tempoWahl = true })
-                SchalterZeile(tr("Scheibe abschließen"), opt.abschliessen) { m.optionen = opt.copy(abschliessen = it) }
+                SchalterZeile(tr("Disk abschließen"), opt.abschliessen) { m.optionen = opt.copy(abschliessen = it) }
                 SchalterZeile(tr("Danach prüfen"), opt.pruefen, trenner = false) { m.optionen = opt.copy(pruefen = it) }
             }
 
@@ -180,7 +180,7 @@ private fun PlatzBalken(bloecke: Long, frei: Long, zuGross: Boolean) {
 
 private fun platzFuss(md: io.github.veritasx1.liburn.kern.Medium?, frei: Long?, bloecke: Long, zuGross: Boolean): String = when {
     md == null -> tr("Keine CD oder DVD eingelegt – angezeigt ist eine CD mit 80 Minuten.")
-    frei == null -> tr("Auf diese Scheibe lässt sich nichts mehr brennen.")
+    frei == null -> tr("Auf diese Disk lässt sich nichts mehr brennen.")
     zuGross -> tr("Passt nicht – {g} zu viel.", "g" to groesse((bloecke - frei) * 2048))
     else -> tr("{art} · noch {g} frei", "art" to md.art, "g" to groesse((frei - bloecke) * 2048))
 }
@@ -207,7 +207,7 @@ fun TempoWahl(m: BrennerModell, zurueckTitel: String, zurueck: () -> Unit) {
         NavLeiste(zurueckTitel, tr("Tempo"), zurueck)
         Column(Modifier.verticalScroll(rememberScrollState())) {
             val werte = listOf<Int?>(null) + m.tempi
-            Abschnitt(null, fuss = tr("Langsamer brennt sicherer, wenn eine Scheibe in einem alten Gerät nicht läuft.")) {
+            Abschnitt(null, fuss = tr("Langsamer brennt sicherer, wenn eine Disk in einem alten Gerät nicht läuft.")) {
                 werte.forEachIndexed { i, w ->
                     Zeile(tempoText(w, cd), zeichen = if (m.optionen.tempoKBs == w) Zeichen.HAKEN else null, trenner = i < werte.lastIndex) {
                         m.optionen = m.optionen.copy(tempoKBs = w); zurueck()
