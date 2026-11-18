@@ -15,20 +15,34 @@ class AndroidRohr(
     private val eingang: UsbEndpoint,
     private val ausgang: UsbEndpoint,
 ) : Rohr {
-    override fun senden(daten: ByteArray, laenge: Int, zeitMs: Int) = verbindung.bulkTransfer(ausgang, daten, 0, laenge, zeitMs)
+    /** Michelle 18.11. (Lenovo TB330FU, MediaTek: „Keine Antwort vom Brenner“, logcat empty): the first transfers and
+     *  every failed one go to the log – what the host really answered. */
+    private var protokolliert = 0
+    private fun log(was: String, r: Int, laenge: Int, ms: Long) {
+        if (protokolliert < 60 || r < 0) { protokolliert++; android.util.Log.i("LiBurn", "USB $was: $r von $laenge Bytes, ${ms} ms") }
+    }
 
-    override fun empfangen(puffer: ByteArray, versatz: Int, laenge: Int, zeitMs: Int) =
-        verbindung.bulkTransfer(eingang, puffer, versatz, laenge, zeitMs)
+    override fun senden(daten: ByteArray, laenge: Int, zeitMs: Int): Int {
+        val t = System.currentTimeMillis()
+        return verbindung.bulkTransfer(ausgang, daten, 0, laenge, zeitMs).also { log("OUT", it, laenge, System.currentTimeMillis() - t) }
+    }
+
+    override fun empfangen(puffer: ByteArray, versatz: Int, laenge: Int, zeitMs: Int): Int {
+        val t = System.currentTimeMillis()
+        return verbindung.bulkTransfer(eingang, puffer, versatz, laenge, zeitMs).also { log("IN", it, laenge, System.currentTimeMillis() - t) }
+    }
 
     override fun haltLoesen(eingang: Boolean) {
         val ep = if (eingang) this.eingang else ausgang
         // CLEAR_FEATURE(ENDPOINT_HALT): standard, to the endpoint
-        verbindung.controlTransfer(0x02, 0x01, 0, ep.address, null, 0, 1_000)
+        val r = verbindung.controlTransfer(0x02, 0x01, 0, ep.address, null, 0, 1_000)
+        android.util.Log.i("LiBurn", "USB CLEAR_FEATURE(HALT) ${"%02x".format(ep.address)}: $r")
     }
 
     override fun zuruecksetzen() {
         // Bulk-Only Mass Storage Reset (class request 0xFF to the interface), then both halts
-        verbindung.controlTransfer(0x21, 0xFF, 0, schnittstelle.id, null, 0, 2_000)
+        val r = verbindung.controlTransfer(0x21, 0xFF, 0, schnittstelle.id, null, 0, 2_000)
+        android.util.Log.i("LiBurn", "USB Bulk-Only-Reset: $r")
         haltLoesen(true)
         haltLoesen(false)
     }
@@ -57,9 +71,28 @@ object UsbBrenner {
 
     /** Opens the device and asks it who it is. Throws [UsbFehler] when it cannot be opened or is no CD/DVD drive. */
     fun oeffnen(um: UsbManager, g: UsbDevice): Brenner {
+        // first as always; if the drive does not answer: once more with a reset before the first command, then with the
+        // device opened anew (Michelle 18.11.: a MediaTek host after the drive was on another host)
+        var letzter: UsbFehler? = null
+        for (versuch in 0..2) {
+            try { return oeffnenEinmal(um, g, versuch) } catch (e: UsbFehler) {
+                letzter = e
+                android.util.Log.w("LiBurn", "Öffnen Versuch ${versuch + 1}: ${e.message}")
+                if (e.message?.startsWith("Das Gerät antwortet nicht") != true) throw e
+                Thread.sleep(500L * (versuch + 1))
+            }
+        }
+        throw letzter!!
+    }
+
+    private fun oeffnenEinmal(um: UsbManager, g: UsbDevice, versuch: Int): Brenner {
         val i = schnittstelle(g) ?: throw UsbFehler("Kein Massenspeicher")
         val v = um.openDevice(g) ?: throw UsbFehler("Keine Freigabe für das Gerät")
-        if (!v.claimInterface(i, true)) {
+        val geklaut = v.claimInterface(i, true)
+        android.util.Log.i("LiBurn", "USB ${g.deviceName} ${"%04x:%04x".format(g.vendorId, g.productId)} „${g.productName}“, " +
+            "Schnittstelle ${i.id} Klasse ${i.interfaceClass}/${i.interfaceSubclass}/${i.interfaceProtocol}, claim=$geklaut, Versuch ${versuch + 1}; Endpunkte: " +
+            (0 until i.endpointCount).joinToString { n -> i.getEndpoint(n).let { "%02x typ %d max %d".format(it.address, it.type, it.maxPacketSize) } })
+        if (!geklaut) {
             v.close()
             throw UsbFehler("Das Gerät ist belegt")
         }
@@ -70,7 +103,9 @@ object UsbBrenner {
             v.releaseInterface(i); v.close()
             throw UsbFehler("Keine Bulk-Endpunkte")
         }
-        val mmc = Mmc(BulkOnly(AndroidRohr(v, i, ein, aus)))
+        val rohr = AndroidRohr(v, i, ein, aus)
+        if (versuch > 0) rohr.zuruecksetzen()
+        val mmc = Mmc(BulkOnly(rohr))
         val lw = try {
             mmc.inquiry()
         } catch (e: Exception) {
