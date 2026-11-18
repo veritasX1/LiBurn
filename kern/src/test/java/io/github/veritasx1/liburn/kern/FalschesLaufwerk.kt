@@ -28,6 +28,8 @@ class FalschesLaufwerk : Rohr {
     var formatiert = false
     /** every [vollJede]-th WRITE first answers „long write in progress“ (the drive's buffer is full) */
     var vollJede = 0
+    /** audio blocks that cannot be read (scratches) */
+    var kaputt = setOf<Long>()
     /** pop-up (2) like the slim VW-BN1, tray (1) */
     var ladeArt = 2
     /** ATIP: null = none (pressed CD), false = CD-R, true = CD-RW */
@@ -216,6 +218,13 @@ class FalschesLaufwerk : Rohr {
                 }
             }
             0x2A -> if (vollJede > 0 && ++schreibZaehler % vollJede == 0) fehler(2, 0x04, 0x08)
+            0xBE -> {
+                // audio from the pressed CD: a sine-like pattern per block; [kaputt] blocks fail
+                val lba = u32(cdb, 2)
+                val n = ((cdb[6].toInt() and 0xFF) shl 16) or ((cdb[7].toInt() and 0xFF) shl 8) or (cdb[8].toInt() and 0xFF)
+                if ((0 until n).any { lba + it in kaputt }) fehler(3, 0x11, 0)
+                else antwort = ByteArray(n * 2352) { i -> ((lba * 3 + i / 4) % 251).toByte() }
+            }
             0x28 -> {
                 val lba = u32(cdb, 2)
                 val n = ((cdb[7].toInt() and 0xFF) shl 8) or (cdb[8].toInt() and 0xFF)

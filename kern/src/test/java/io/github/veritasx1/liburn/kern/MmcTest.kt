@@ -131,4 +131,17 @@ class MmcTest {
             assertEquals("Diese Scheibe lässt sich nicht löschen.", e.message)
         }
     }
+
+    @Test
+    fun `Audio lesen mit Kratzer`() {
+        val d = mmc.audioLesen(100, 5)
+        assertEquals(5 * 2352, d.size)
+        assertEquals(((100L * 3) % 251).toByte(), d[0])
+        lw.kaputt = setOf(102L)
+        val fehler = mutableListOf<Long>()
+        val e = mmc.audioLesen(100, 5) { fehler += it }
+        assertEquals(listOf(102L), fehler)
+        assertTrue(e.copyOfRange(2 * 2352, 3 * 2352).all { it == 0.toByte() })   // silence where it could not be read
+        assertEquals(((103L * 3) % 251).toByte(), e[3 * 2352])                      // the rest is there
+    }
 }

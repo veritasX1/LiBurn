@@ -476,4 +476,30 @@ class Mmc(private val t: Transport) {
         val packs = (4 until n - 17 step 18).map { d.copyOfRange(it, it + 18) }.filter { CdText.crcStimmt(it) || true }
         if (packs.isEmpty()) null else CdText.lesen(packs)
     }.getOrNull()
+
+    // ---------- LiDio 3ea010a2: playing and ripping an audio CD ----------
+
+    /** READ CD (BEh): [n] audio blocks (CD-DA, 2352 bytes each, 16-bit stereo little endian) from [lba]. A read error is
+     *  tried again a few times, slower each time; what stays unreadable comes back as silence (and is counted). */
+    fun audioLesen(lba: Long, n: Int, fehler: (Long) -> Unit = {}): ByteArray {
+        fun lesen(von: Long, k: Int) = t.befehl(byteArrayOf(0xBE.toByte(), 0x04, (von shr 24).toByte(), (von shr 16).toByte(),
+            (von shr 8).toByte(), von.toByte(), (k shr 16).toByte(), (k shr 8).toByte(), k.toByte(), 0x10, 0, 0),
+            Richtung.LESEN, k * 2352, zeitMs = 30_000)
+        repeat(3) { versuch ->
+            try {
+                val d = lesen(lba, n)
+                if (d.size == n * 2352) return d
+            } catch (e: ScsiFehler) {
+                if (e.sense?.key != 3 && e.sense?.key != 2 && e.sense?.key != 6) throw e
+                Thread.sleep(200L * (versuch + 1))
+            }
+        }
+        // block by block: keep what can be read, silence for the rest
+        val aus = ByteArray(n * 2352)
+        for (i in 0 until n) {
+            val d = runCatching { lesen(lba + i, 1) }.getOrNull()
+            if (d != null && d.size == 2352) d.copyInto(aus, i * 2352) else fehler(lba + i)
+        }
+        return aus
+    }
 }
