@@ -33,6 +33,10 @@ data class ClipInfo(val sekunden: Double, val breite: Int, val hoehe: Int, val s
     val pal50i get() = halbbilder != null && fps in 24.5..25.5
 }
 
+/** Card point 3: a simple menu – a still from the first clip as the title picture, the title, the chapters – light or
+ *  dark, or none (the DVD plays at once). */
+enum class Menue { KEINS, HELL, DUNKEL }
+
 /** Quality steps: video kbit/s (with 192 kbit/s AC-3 sound). „Passend“ chooses the highest that fits. */
 enum class Qualitaet(val kbit: Int?) { PASSEND(null), BESTE(8000), STANDARD(5000), LANG(3000) }
 
@@ -41,6 +45,7 @@ class VideoProjekt {
     var titel by mutableStateOf("")
     var qualitaet by mutableStateOf(Qualitaet.PASSEND)
     var kapitelFuenfMin by mutableStateOf(false)
+    var menue by mutableStateOf(Menue.DUNKEL)
     var liest by mutableStateOf(0)
 
     val sekunden get() = clips.sumOf { it.info?.sekunden ?: 0.0 }
@@ -157,19 +162,151 @@ object VideoDvd {
         }
     }
 
-    /** dvdauthor's control file: no menu, the title plays at once; chapters at each clip and every 5 minutes if wanted. */
-    fun steuerdatei(ziel: File, vobs: List<Pair<File, Double>>, breitbild: Boolean, fuenfMin: Boolean): String {
+    /** The chapter number (1…) where each clip starts – with the 5-minute chapters in between. */
+    fun clipKapitel(dauern: List<Double>, fuenfMin: Boolean): List<Int> {
+        var n = 1
+        return dauern.map { d ->
+            val hier = n
+            n += 1 + if (fuenfMin) { var k = 0; var t = 300.0; while (t < d - 30) { k++; t += 300.0 }; k } else 0
+            hier
+        }
+    }
+
+    /** One menu button: where (720×576 picture) and where it leads (0 = the whole title, else that chapter). */
+    data class Knopf(val x0: Int, val y0: Int, val x1: Int, val y1: Int, val kapitel: Int)
+
+    /**
+     * The menu (card point 3): drawn by LiBurn itself – the title picture (a still of the first clip), the title and date,
+     * „Alles abspielen“ and up to 10 chapters (clip name, time); then FFmpeg makes a short still video of it and spumux puts
+     * the button highlights over it. Returns the menu VOB and its buttons.
+     */
+    fun menueBauen(c: Context, ordner: File, titel: String, datum: String, clips: List<Clip>, kapitel: List<Int>, breitbild: Boolean,
+                   art: Menue): Pair<File, List<Knopf>> {
+        val dunkel = art == Menue.DUNKEL
+        val bw = if (breitbild) 1024 else 768
+        val bild = android.graphics.Bitmap.createBitmap(bw, 576, android.graphics.Bitmap.Config.ARGB_8888)
+        val cv = android.graphics.Canvas(bild)
+        cv.drawColor(if (dunkel) 0xFF101012.toInt() else 0xFFF2F2F7.toInt())
+        // the title picture: a still a little into the first clip, filling the picture, softened behind the text
+        runCatching {
+            val r = android.media.MediaMetadataRetriever()
+            try {
+                r.setDataSource(c, clips.first().uri)
+                val ms = ((clips.first().info?.sekunden ?: 10.0) * 0.1 * 1_000_000).toLong()
+                r.getFrameAtTime(ms, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } finally { r.release() }
+        }.getOrNull()?.let { f ->
+            val s = maxOf(bw / f.width.toFloat(), 576f / f.height)
+            val w = f.width * s; val h = f.height * s
+            cv.drawBitmap(f, null, android.graphics.RectF((bw - w) / 2, (576 - h) / 2, (bw + w) / 2, (576 + h) / 2),
+                android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            cv.drawColor(if (dunkel) 0xB3000000.toInt() else 0xB3FFFFFF.toInt())
+        }
+        val schrift = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.BOLD)
+        val text = if (dunkel) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+        val grau = if (dunkel) 0xB3EBEBF5.toInt() else 0x993C3C43.toInt()
+        val rand = (bw * 0.1f)                                   // TV overscan: keep 10 % free
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        p.color = text; p.typeface = schrift; p.textSize = 46f
+        cv.drawText(titel.ifBlank { tr("Video-DVD") }, rand, 110f, p)
+        p.typeface = android.graphics.Typeface.SANS_SERIF; p.textSize = 24f; p.color = grau
+        cv.drawText(datum, rand, 148f, p)
+        // buttons in the drawn picture's coordinates, then to 720 wide
+        val knoepfe = mutableListOf<Knopf>()
+        val eintraege = listOf(tr("Alles abspielen") to 0) + clips.take(10).mapIndexed { i, k ->
+            "${i + 1}  ${k.name.substringBeforeLast('.').take(28)}  ${zeit(k.info?.sekunden ?: 0.0)}" to kapitel[i] }
+        val spalten = if (eintraege.size > 6) 2 else 1
+        val spaltenBreite = (bw - 2 * rand) / spalten
+        val zeilenHoehe = 36
+        eintraege.forEachIndexed { i, (t, kap) ->
+            val sp = if (spalten == 2 && i > 0) (i - 1) % 2 else 0
+            val zeile = if (i == 0) 0 else if (spalten == 2) 1 + (i - 1) / 2 else i
+            val x = rand + sp * spaltenBreite
+            val y = 200 + zeile * zeilenHoehe + (if (i > 0) 14 else 0)
+            p.color = text; p.textSize = if (i == 0) 28f else 22f
+            p.typeface = if (i == 0) schrift else android.graphics.Typeface.SANS_SERIF
+            cv.drawText(t, x + 12, y + 26f, p)
+            val sx = 720f / bw
+            knoepfe += Knopf(((x) * sx).toInt() and 1.inv(), (y.toInt()) and 1.inv(), ((x + spaltenBreite - 16) * sx).toInt() and 1.inv(),
+                (y + 34).toInt() and 1.inv(), kap)
+        }
+        val png = File(ordner, "menue.png")
+        val gestaucht = android.graphics.Bitmap.createScaledBitmap(bild, 720, 576, true)
+        png.outputStream().use { gestaucht.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        // the highlight pictures: only the buttons' frames, transparent elsewhere, few exact colours (no smoothing)
+        fun rahmen(datei: String, farbe: Int) {
+            val b = android.graphics.Bitmap.createBitmap(720, 576, android.graphics.Bitmap.Config.ARGB_8888)
+            val q = android.graphics.Canvas(b)
+            val f = android.graphics.Paint().apply { color = farbe; isAntiAlias = false; style = android.graphics.Paint.Style.STROKE; strokeWidth = 4f }
+            for (k in knoepfe) q.drawRect(k.x0 + 2f, k.y0 + 2f, k.x1 - 2f, k.y1 - 2f, f)
+            File(ordner, datei).outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        rahmen("markiert.png", if (dunkel) 0xFF0A84FF.toInt() else 0xFF007AFF.toInt())
+        rahmen("gewaehlt.png", if (dunkel) 0xFF30D158.toInt() else 0xFF34C759.toInt())
+        // a 1-second still video with silence; dvdauthor holds its last picture (pause="inf")
+        val mpg = File(ordner, "menue.mpg")
+        lauf(listOf(programm(c, "ffmpeg").path, "-hide_banner", "-nostdin", "-y", "-loop", "1", "-framerate", "25", "-i", png.path,
+            "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "1", "-vf", "scale=720:576,setsar=${if (breitbild) "64/45" else "16/15"}",
+            "-target", "pal-dvd", "-aspect", if (breitbild) "16:9" else "4:3", "-b:v", "6000k", "-c:a", "ac3", "-b:a", "192k",
+            "-loglevel", "error", mpg.path), tr("Menü ging nicht: {grund}"))
+        val xml = File(ordner, "menue.xml")
+        xml.writeText(buildString {
+            append("<subpictures format="PAL"><stream><spu force="yes" start="00:00:00.00" ")
+            append("highlight="${File(ordner, "markiert.png").path}" select="${File(ordner, "gewaehlt.png").path}">
+")
+            knoepfe.forEachIndexed { i, k ->
+                val hoch = if (i > 0) "b${i}" else "b${knoepfe.size}"
+                val runter = if (i < knoepfe.size - 1) "b${i + 2}" else "b1"
+                append("<button name="b${i + 1}" x0="${k.x0}" y0="${k.y0}" x1="${k.x1}" y1="${k.y1}" up="$hoch" down="$runter"/>
+")
+            }
+            append("</spu></stream></subpictures>
+")
+        })
+        val mitKnoepfen = File(ordner, "menue-knoepfe.mpg")
+        val pr = ProcessBuilder(programm(c, "spumux").path, "-s", "0", xml.path).redirectInput(mpg).redirectOutput(mitKnoepfen)
+            .redirectError(ProcessBuilder.Redirect.PIPE).apply { environment()["VIDEO_FORMAT"] = "PAL" }.start()
+        val fehler = pr.errorStream.bufferedReader().readText()
+        if (pr.waitFor() != 0 || mitKnoepfen.length() == 0L)
+            throw java.io.IOException(tr("Menü ging nicht: {grund}", "grund" to fehler.trim().lines().lastOrNull().orEmpty()))
+        return mitKnoepfen to knoepfe
+    }
+
+    private fun zeit(s: Double) = "%d:%02d".format((s / 60).toInt(), (s % 60).toInt())
+
+    private fun lauf(args: List<String>, fehlerText: String) {
+        val pr = ProcessBuilder(args).redirectErrorStream(true).start()
+        val text = pr.inputStream.bufferedReader().readText()
+        if (pr.waitFor() != 0) throw java.io.IOException(tr(fehlerText, "grund" to text.trim().lines().lastOrNull().orEmpty()))
+    }
+
+    /** dvdauthor's control file: chapters at each clip and every 5 minutes if wanted; with a menu (it comes first, its
+     *  buttons jump to the whole title or a chapter, the title's end goes back to it) or without (the title plays at once). */
+    fun steuerdatei(ziel: File, vobs: List<Pair<File, Double>>, breitbild: Boolean, fuenfMin: Boolean,
+                    menue: Pair<File, List<Knopf>>? = null): String {
         fun zeit(s: Double) = "%d:%02d:%02d".format((s / 3600).toInt(), (s / 60 % 60).toInt(), (s % 60).toInt())
         val sb = StringBuilder()
-        sb.append("<dvdauthor dest=\"${ziel.path}\">\n <vmgm><fpc>jump title 1;</fpc></vmgm>\n <titleset>\n  <titles>\n")
-        sb.append("   <video format=\"pal\" aspect=\"${if (breitbild) "16:9" else "4:3"}\"${if (breitbild) " widescreen=\"nopanscan\"" else ""}/>\n")
+        val ws = if (breitbild) " widescreen=\"nopanscan\"" else ""
+        sb.append("<dvdauthor dest=\"${ziel.path}\">\n")
+        if (menue == null) sb.append(" <vmgm><fpc>jump title 1;</fpc></vmgm>\n")
+        else {
+            sb.append(" <vmgm><fpc>jump menu 1;</fpc>\n  <menus>\n   <video format=\"pal\" aspect=\"${if (breitbild) "16:9" else "4:3"}\"$ws/>\n")
+            sb.append("   <pgc entry=\"title\">\n    <vob file=\"${menue.first.path}\" pause=\"inf\"/>\n")
+            menue.second.forEachIndexed { i, k ->
+                sb.append("    <button name=\"b${i + 1}\">jump title 1${if (k.kapitel > 1) " chapter ${k.kapitel}" else ""};</button>\n")
+            }
+            sb.append("   </pgc>\n  </menus>\n </vmgm>\n")
+        }
+        sb.append(" <titleset>\n  <titles>\n")
+        sb.append("   <video format=\"pal\" aspect=\"${if (breitbild) "16:9" else "4:3"}\"$ws/>\n")
         sb.append("   <audio format=\"ac3\" lang=\"de\"/>\n   <pgc>\n")
         for ((f, dauer) in vobs) {
             val kap = mutableListOf(0.0)
             if (fuenfMin) { var t = 300.0; while (t < dauer - 30) { kap += t; t += 300.0 } }
             sb.append("    <vob file=\"${f.path}\" chapters=\"${kap.joinToString(",") { zeit(it) }}\"/>\n")
         }
-        sb.append("    <post>exit;</post>\n   </pgc>\n  </titles>\n </titleset>\n</dvdauthor>\n")
+        sb.append(if (menue != null) "    <post>call vmgm menu 1;</post>\n" else "    <post>exit;</post>\n")
+        sb.append("   </pgc>\n  </titles>\n </titleset>\n</dvdauthor>\n")
         return sb.toString()
     }
 

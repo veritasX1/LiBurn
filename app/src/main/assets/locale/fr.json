@@ -225,5 +225,14 @@
  "passt: {zeit} h von {max} h bei „{q}“": "tient : {zeit} h sur {max} h en « {q} »",
  "{p} % umgewandelt": "{p} % converti",
  "„Passend“ nimmt die beste Qualität, mit der alles auf eine DVD passt.": "« Adaptée » prend la meilleure qualité pour que tout tienne sur un DVD.",
- "„{name}“ als Video-DVD": "« {name} » en DVD vidéo"
+ "„{name}“ als Video-DVD": "« {name} » en DVD vidéo",
+ "Alles abspielen": "Tout lire",
+ "Kapitel und Menü": "Chapitres et menu",
+ "Menü anlegen": "Création du menu",
+ "Menü dunkel": "Menu sombre",
+ "Menü hell": "Menu clair",
+ "Ohne Menü": "Sans menu",
+ "Menü ging nicht: {grund}": "Le menu n’a pas fonctionné : {grund}",
+ "Ohne Menü spielt die DVD sofort los.": "Sans menu, le DVD démarre aussitôt.",
+ "Das Menü zeigt ein Standbild des ersten Clips, den Titel und die Clips zum Anwählen.": "Le menu affiche une image du premier clip, le titre et les clips à choisir."
 }

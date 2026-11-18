@@ -146,8 +146,13 @@ fun VideoSeite(m: BrennerModell) {
                     }
                 }
 
-                Abschnitt(tr("Kapitel")) {
-                    SchalterZeile(tr("Zusätzlich alle 5 Minuten ein Kapitel"), v.kapitelFuenfMin, trenner = false) { v.kapitelFuenfMin = it }
+                Abschnitt(tr("Kapitel und Menü"), fuss = if (v.menue == io.github.veritasx1.liburn.Menue.KEINS) tr("Ohne Menü spielt die DVD sofort los.")
+                    else tr("Das Menü zeigt ein Standbild des ersten Clips, den Titel und die Clips zum Anwählen.")) {
+                    SchalterZeile(tr("Zusätzlich alle 5 Minuten ein Kapitel"), v.kapitelFuenfMin) { v.kapitelFuenfMin = it }
+                    listOf(io.github.veritasx1.liburn.Menue.DUNKEL to tr("Menü dunkel"), io.github.veritasx1.liburn.Menue.HELL to tr("Menü hell"),
+                        io.github.veritasx1.liburn.Menue.KEINS to tr("Ohne Menü")).forEachIndexed { i, (a, name) ->
+                        Zeile(name, zeichen = if (v.menue == a) Zeichen.HAKEN else null, trenner = i < 2) { v.menue = a }
+                    }
                 }
 
                 Abschnitt(null, fuss = tr("Das Umwandeln braucht auf dem Handy etwa so lange wie die Videos selbst, oft länger. LiBurn läuft mit einer Mitteilung weiter, auch wenn das Handy weggelegt wird.") +

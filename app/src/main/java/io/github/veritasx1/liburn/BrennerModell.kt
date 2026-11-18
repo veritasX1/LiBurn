@@ -412,6 +412,7 @@ class BrennerModell(private val context: Context) {
         seite = Seite.VORGANG
         BrennDienst.starten(context, vorgang!!.titel)
         val fuenf = video.kapitelFuenfMin
+        val menueArt = video.menue
         val titel = video.titel
         faden.execute {
             val ergebnis = runCatching {
@@ -435,7 +436,16 @@ class BrennerModell(private val context: Context) {
                 // 2. the DVD's structure
                 haupt.post { vorgang = vorgang?.copy(hinweis = tr("DVD-Struktur anlegen"), fertig = 0, gesamt = 0) }
                 val aus = File(ordner, "DVD")
-                val steuer = File(ordner, "dvdauthor.xml").apply { writeText(VideoDvd.steuerdatei(aus, vobs, breitbild, fuenf)) }
+                val menue = if (menueArt != Menue.KEINS) {
+                    haupt.post { vorgang = vorgang?.copy(hinweis = tr("Menü anlegen")) }
+                    val datum = java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG).let { f ->
+                        val von = diese.minOf { it.datum }; val bis = diese.maxOf { it.datum }
+                        if (f.format(java.util.Date(von)) == f.format(java.util.Date(bis))) f.format(java.util.Date(von))
+                        else f.format(java.util.Date(von)) + " – " + f.format(java.util.Date(bis))
+                    }
+                    VideoDvd.menueBauen(context, ordner, titel, datum, diese, VideoDvd.clipKapitel(diese.map { it.info!!.sekunden }, fuenf), breitbild, menueArt)
+                } else null
+                val steuer = File(ordner, "dvdauthor.xml").apply { writeText(VideoDvd.steuerdatei(aus, vobs, breitbild, fuenf, menue)) }
                 VideoDvd.autorisieren(context, steuer)
                 vobs.forEach { it.first.delete() }                      // the MPEGs are in the VOBs now
                 // 3. UDF/ISO and burn, closed (a DVD player wants a closed disc), then check

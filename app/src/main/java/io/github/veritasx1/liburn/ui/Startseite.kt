@@ -108,6 +108,8 @@ fun Startseite(m: BrennerModell) {
                 }
                 Lage.Bereit -> Bereit(m, { loeschFrage = true }) { abschliessenFrage = true }
             }
+            // Michelle 18.11.: putting together, the basket and saving an ISO work without a burner – only burning needs it
+            BrennenAbschnitt(m)
         }
         LoeschBlatt(loeschFrage, m.medium, { loeschFrage = false }) { schnell ->
             loeschFrage = false
@@ -154,7 +156,22 @@ private fun Bereit(m: BrennerModell, loeschen: () -> Unit, abschliessen: () -> U
         else MediumZeilen(md)
     }
 
-    // Card 8338b35e: burning
+    Abschnitt(null, fuss = m.meldung) {
+        val arbeitet = m.arbeit != null
+        val danach = md != null && (md.kannLoeschen || md.zustand == Zustand.ANGEFANGEN && md.profil !in setOf(0x1A, 0x13, 0x12))
+        Zeile(tr("Auswerfen"), farbe = p.blue, aktiv = !arbeitet, trenner = m.kannEinziehen || danach) { m.auswerfen() }
+        if (m.kannEinziehen) Zeile(tr("Einziehen"), farbe = p.blue, aktiv = !arbeitet, trenner = danach) { m.einziehen() }
+        val offen = md != null && md.zustand == Zustand.ANGEFANGEN && md.profil !in setOf(0x1A, 0x13, 0x12)
+        if (offen) Zeile(tr("Abschließen …"), farbe = p.blue, aktiv = !arbeitet, trenner = md?.kannLoeschen == true) { abschliessen() }
+        if (md?.kannLoeschen == true) Zeile(tr("Löschen …"), farbe = p.red, aktiv = !arbeitet, trenner = false, onClick = loeschen)
+    }
+}
+
+/** Card 8338b35e and later: what LiBurn can make – always there, with or without a burner. */
+@Composable
+private fun BrennenAbschnitt(m: BrennerModell) {
+    val p = palette()
+    val md = m.medium
     val iso = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(m::isoBrennen) }
     Abschnitt(tr("Brennen")) {
         Zeile(tr("Daten-CD oder -DVD …"), farbe = p.blue, aktiv = m.arbeit == null) { m.seite = Seite.DATEN }
@@ -166,15 +183,6 @@ private fun Bereit(m: BrennerModell, loeschen: () -> Unit, abschliessen: () -> U
         }
     }
 
-    Abschnitt(null, fuss = m.meldung) {
-        val arbeitet = m.arbeit != null
-        val danach = md != null && (md.kannLoeschen || md.zustand == Zustand.ANGEFANGEN && md.profil !in setOf(0x1A, 0x13, 0x12))
-        Zeile(tr("Auswerfen"), farbe = p.blue, aktiv = !arbeitet, trenner = m.kannEinziehen || danach) { m.auswerfen() }
-        if (m.kannEinziehen) Zeile(tr("Einziehen"), farbe = p.blue, aktiv = !arbeitet, trenner = danach) { m.einziehen() }
-        val offen = md != null && md.zustand == Zustand.ANGEFANGEN && md.profil !in setOf(0x1A, 0x13, 0x12)
-        if (offen) Zeile(tr("Abschließen …"), farbe = p.blue, aktiv = !arbeitet, trenner = md?.kannLoeschen == true) { abschliessen() }
-        if (md?.kannLoeschen == true) Zeile(tr("Löschen …"), farbe = p.red, aktiv = !arbeitet, trenner = false, onClick = loeschen)
-    }
 }
 
 @Composable

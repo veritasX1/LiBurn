@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Card 98cd85a0 (B4): dvdauthor (GPL, Scott Smith / Lawrence D'Oliveiro) builds the DVD's structure – VIDEO_TS.IFO, the
 # title set's IFO/BUP, the NAV packs' pointers in the VOBs. Only the dvdauthor program (no spumux, so no libpng/freetype),
-# with libxml2 (MIT) built static. Put into the app as jniLibs/arm64-v8a/libdvdauthor.so.
+# with libxml2 (MIT) built static. Put into the app as jniLibs/arm64-v8a/libdvdauthor.so. Also spumux (the DVD menu's
+# button highlights, from PNG pictures) with libpng (libpng licence) static – as libspumux.so.
 set -euo pipefail
 Q=${1:-$HOME/LiBurn-nativ/quellen}
 NDK=${NDK:-$HOME/Android/Sdk/ndk/28.2.13676358}
@@ -60,3 +61,21 @@ S=$Q/dvdauthor/src
   "$BAU/xml-inst/lib/libxml2.a" -lm -o "$BAU/dvdauthor"
 "$TC/bin/llvm-strip" -o "$ZIEL/libdvdauthor.so" "$BAU/dvdauthor"
 ls -la "$ZIEL/libdvdauthor.so"
+
+# spumux: libpng (static, the NDK's zlib), then the spumux sources without freetype/ImageMagick (PNG pictures only)
+mkdir -p "$BAU/png" "$BAU/png-inst"
+"$CMAKE" -G Ninja -DCMAKE_MAKE_PROGRAM="$(dirname "$CMAKE")/ninja" -S "$Q/libpng-1.6.44" -B "$BAU/png" \
+  -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+  -DCMAKE_C_COMPILER="$TC/bin/aarch64-linux-android$API-clang" -DCMAKE_AR="$TC/bin/llvm-ar" -DCMAKE_RANLIB="$TC/bin/llvm-ranlib" \
+  -DCMAKE_C_FLAGS="-fPIC" -DCMAKE_BUILD_TYPE=Release -DPNG_SHARED=OFF -DPNG_STATIC=ON -DPNG_TESTS=OFF -DPNG_TOOLS=OFF \
+  -DPNG_ARM_NEON=off -DZLIB_INCLUDE_DIR="$TC/sysroot/usr/include" \
+  -DZLIB_LIBRARY="$TC/sysroot/usr/lib/aarch64-linux-android/$API/libz.so" -DCMAKE_INSTALL_PREFIX="$BAU/png-inst" > "$BAU/png-cmake.log"
+nice -n 19 "$CMAKE" --build "$BAU/png" -j2 > "$BAU/png-make.log"
+"$CMAKE" --install "$BAU/png" > /dev/null
+"$TC/bin/aarch64-linux-android$API-clang" -O2 -fPIE -pie -DHAVE_CONFIG_H -I"$BAU" -I"$S" -I"$BAU/xml-inst/include/libxml2" \
+  -I"$BAU/png-inst/include" -DSYSCONFDIR='"/etc"' -w \
+  "$S/subgen.c" "$S/subgen-parse-xml.c" "$S/readxml.c" "$S/subgen-encode.c" "$S/subgen-image.c" "$S/conffile.c" "$S/compat.c" \
+  "$S/subrender.c" "$S/subreader.c" "$S/subfont.c" "$(dirname "$0")/dvdauthor/ohne-freetype.c" \
+  "$BAU/png-inst/lib/libpng16.a" "$BAU/xml-inst/lib/libxml2.a" -lz -lm -o "$BAU/spumux"
+"$TC/bin/llvm-strip" -o "$ZIEL/libspumux.so" "$BAU/spumux"
+ls -la "$ZIEL/libspumux.so"

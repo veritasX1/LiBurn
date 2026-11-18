@@ -225,5 +225,14 @@
  "passt: {zeit} h von {max} h bei „{q}“": "fits: {zeit} h of {max} h at “{q}”",
  "{p} % umgewandelt": "{p} % converted",
  "„Passend“ nimmt die beste Qualität, mit der alles auf eine DVD passt.": "“Fitting” takes the best quality at which everything fits on one DVD.",
- "„{name}“ als Video-DVD": "“{name}” as a video DVD"
+ "„{name}“ als Video-DVD": "“{name}” as a video DVD",
+ "Alles abspielen": "Play All",
+ "Kapitel und Menü": "Chapters and Menu",
+ "Menü anlegen": "Building the menu",
+ "Menü dunkel": "Dark Menu",
+ "Menü hell": "Light Menu",
+ "Ohne Menü": "Without Menu",
+ "Menü ging nicht: {grund}": "The menu did not work: {grund}",
+ "Ohne Menü spielt die DVD sofort los.": "Without a menu the DVD starts playing at once.",
+ "Das Menü zeigt ein Standbild des ersten Clips, den Titel und die Clips zum Anwählen.": "The menu shows a still of the first clip, the title and the clips to choose."
 }
