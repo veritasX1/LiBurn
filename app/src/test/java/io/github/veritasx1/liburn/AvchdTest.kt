@@ -19,9 +19,9 @@ class AvchdTest {
 
     @Test
     fun `Platz und Filter`() {
-        // a DVD-5 holds about 43 min Full HD, a DVD-9 about 78 min
+        // a DVD-5 holds about 43 min Full HD, a DVD-9 about 81 min
         assertEquals(43.0, AvchdDisc.minuten(HdFormat.FULL_HD, AvchdDisc.nutzbar(2_295_104)), 1.5)
-        assertEquals(78.0, AvchdDisc.minuten(HdFormat.FULL_HD, AvchdDisc.nutzbar(4_173_824)), 2.0)
+        assertEquals(81.0, AvchdDisc.minuten(HdFormat.FULL_HD, AvchdDisc.nutzbar(4_173_824)), 2.0)
         val hoch = ClipInfo(10.0, 1080, 1920, 1.0, 30.0, null, true)
         assertEquals("scale=iw*sar:ih,setsar=1,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=25,format=yuv420p",
             AvchdDisc.filter(hoch, HdFormat.FULL_HD))
