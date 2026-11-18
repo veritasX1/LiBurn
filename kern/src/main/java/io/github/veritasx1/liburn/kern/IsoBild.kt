@@ -32,6 +32,9 @@ class IsoBild(
     private val polster: Int = 150,
     /** tests only: a smaller extent limit to try several extents without 4 GB of data (a multiple of 2048) */
     private val extentGrenze: Long = MAX_EXTENT,
+    /** Card 98cd85a0: a video DVD – UDF 1.02 beside ISO 9660 (UdfBruecke), the files' data in the order given (VIDEO_TS.IFO,
+     *  its VOB, its BUP, then the title sets – the IFOs count sectors from that order). Single session only. */
+    private val udf: Boolean = false,
 ) {
     private val volumeIso = dZeichen(volume.ifBlank { "LIBURN" }, 32)
     private val volumeJoliet = volume.ifBlank { "LiBurn" }.take(16)
@@ -56,8 +59,10 @@ class IsoBild(
 
     /** Blocks of this image (what gets written). */
     val bloecke: Long
+    private val bruecke: UdfBruecke? = if (udf) UdfBruecke(wurzel, volume.ifBlank { "DVD" }.take(30), datum) else null
 
     init {
+        require(!udf || startLba == 0L) { "UDF nur in der ersten Sitzung" }
         wurzelV = Verz(wurzel, null)
         val schlange = ArrayDeque(listOf(wurzelV))
         while (schlange.isNotEmpty()) {
@@ -74,14 +79,14 @@ class IsoBild(
         alleJ.forEachIndexed { i, v -> v.nummerJ = i + 1 }
         pfadGroesse = alle.sumOf { 8 + gerade(bytesIso(it).size) }
         pfadGroesseJ = alleJ.sumOf { 8 + gerade(bytesJ(it).size) }
-        var lba = startLba + 19
+        var lba = if (bruecke != null) UdfBruecke.PARTITION + bruecke.partitionsBloecke else startLba + 19
         pfadL = lba; lba += bloeckeFuer(pfadGroesse.toLong())
         pfadM = lba; lba += bloeckeFuer(pfadGroesse.toLong())
         pfadLJ = lba; lba += bloeckeFuer(pfadGroesseJ.toLong())
         pfadMJ = lba; lba += bloeckeFuer(pfadGroesseJ.toLong())
         for (v in alle) { v.groesse = verzeichnisGroesse(v, false); v.lba = lba; lba += v.groesse / 2048 }
         for (v in alleJ) { v.groesseJ = verzeichnisGroesse(v, true); v.lbaJ = lba; lba += v.groesseJ / 2048 }
-        for (v in alle) for (d in v.ordner.kinder.filterIsInstance<Datei>().sortedBy { v.namenIso[it] }) {
+        for (v in alle) for (d in v.ordner.kinder.filterIsInstance<Datei>().let { l -> if (udf) l else l.sortedBy { v.namenIso[it] } }) {
             if (d.alteExtents != null) { dateiLage[d] = d.alteExtents; continue }
             val ext = mutableListOf<Pair<Long, Long>>()
             var rest = d.groesse
@@ -94,7 +99,7 @@ class IsoBild(
             dateiLage[d] = ext
             neueDateien += d
         }
-        bloecke = lba - startLba + polster
+        bloecke = lba - startLba + polster + (if (bruecke != null) 1 else 0)     // UDF: the anchor again in the last sector
     }
 
     private fun joletOrdnung(): List<Verz> {
@@ -345,6 +350,8 @@ class IsoBild(
         raus(deskriptor(false))
         raus(deskriptor(true))
         raus(ByteArray(2048).also { it[0] = 0xFF.toByte(); "CD001".toByteArray().copyInto(it, 1); it[6] = 1 })
+        val udfBloecke = bruecke?.bloecke({ dateiLage[it]!! }, startLba + bloecke)
+        if (bruecke != null) for (s in 19L until UdfBruecke.PARTITION + bruecke.partitionsBloecke) raus(udfBloecke!![s] ?: ByteArray(2048))
         raus(pfadTabelle(false, false)); raus(pfadTabelle(false, true))
         raus(pfadTabelle(true, false)); raus(pfadTabelle(true, true))
         for (v in alle) raus(verzeichnisBloecke(v, false))
@@ -369,6 +376,7 @@ class IsoBild(
             // each extent but the last fills whole blocks (MAX_EXTENT is a multiple of 2048), so the file stays aligned
         }
         if (polster > 0) raus(ByteArray(polster * 2048))
+        if (bruecke != null) raus(udfBloecke!![startLba + bloecke - 1]!!)
         return sha.digest()
     }
 

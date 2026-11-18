@@ -20,6 +20,7 @@ import io.github.veritasx1.liburn.kern.Brenner
 import io.github.veritasx1.liburn.kern.Brennvorgang
 import io.github.veritasx1.liburn.kern.IsoBild
 import io.github.veritasx1.liburn.kern.Ordner
+import java.io.File
 import io.github.veritasx1.liburn.kern.AudioBrennvorgang
 import io.github.veritasx1.liburn.kern.AudioSpur
 import io.github.veritasx1.liburn.kern.CdText
@@ -47,7 +48,7 @@ sealed interface Lage {
 
 data class Arbeit(val titel: String, val fortschritt: Float, val seit: Long = SystemClock.elapsedRealtime())
 
-enum class Seite { START, DATEN, VORGANG, TEILEN, KORB, AUDIO }
+enum class Seite { START, DATEN, VORGANG, TEILEN, KORB, AUDIO, VIDEO }
 
 /** A burn (or saving an ISO file) under way: its phase, how far, since when – and in the end the result. */
 data class Vorgang(
@@ -353,6 +354,125 @@ class BrennerModell(private val context: Context) {
         }
         datenBrennen(o, audio.album.ifBlank { tr("MP3-CD") }, optionen.abschliessen, optionen.pruefen) {}
     }
+
+    // ---------- B4: video DVD ----------
+
+    val video = VideoProjekt()
+    /** Clips still to burn after this DVD (a project longer than one DVD), with the rate chosen for all. */
+    var weitereDvds by mutableStateOf<List<List<Clip>>>(emptyList())
+        private set
+    private var dvdRate = 5000
+
+    fun videosHinzufuegen(uris: List<Uri>) {
+        video.liest += uris.size
+        for (u in uris) leser.execute {
+            val w = runCatching { Quellen.datei(context, u) }.getOrNull()
+            val datum = runCatching {
+                val r = android.media.MediaMetadataRetriever()
+                try { r.setDataSource(context, u); r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DATE) } finally { r.release() }
+            }.getOrNull()?.let { s -> runCatching { java.text.SimpleDateFormat("yyyyMMdd'T'HHmmss", java.util.Locale.ROOT).parse(s.take(15))?.time }.getOrNull() }
+            val clip = Clip(u, w?.name ?: u.lastPathSegment ?: "Video", datum ?: (w?.eintrag?.geaendert ?: System.currentTimeMillis()))
+            val info = runCatching { VideoDvd.pruefen(context, u) }
+            haupt.post {
+                info.onSuccess { clip.info = it }.onFailure { clip.fehler = it.message }
+                video.clips += clip
+                if (video.titel.isEmpty()) video.titel = java.text.SimpleDateFormat("d. MMMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(clip.datum))
+                video.liest--
+            }
+        }
+    }
+
+    /** The video rate for the project on [m]: the step chosen, or for „Passend“ the highest that fits one DVD. */
+    fun videoRate(m: Medium?): Int {
+        val bytes = VideoDvd.nutzbar(Platz.frei(m) ?: Platz.DVD)
+        return video.qualitaet.kbit ?: VideoDvd.passendeRate(video.sekunden, bytes) ?: 3000
+    }
+
+    /** Converts every clip (FFmpeg), builds VIDEO_TS (dvdauthor), then the UDF/ISO image is burned and checked. Several
+     *  DVDs: the clips of this one, the rest waits for the next disc (weitereDvds). */
+    fun videoBrennen(nur: List<Clip>? = null, isoZiel: Uri? = null) {
+        val b = brenner
+        val m = medium
+        if (isoZiel == null && (b == null || m == null)) return
+        val bytes = VideoDvd.nutzbar(Platz.frei(m) ?: Platz.DVD)
+        val alle = nur ?: video.clips.filter { it.info != null }
+        val rate = if (nur != null) dvdRate else videoRate(m)
+        dvdRate = rate
+        val teile = if (nur != null) listOf(nur) else VideoDvd.verteilen(alle, rate, bytes)
+        val diese = teile.first()
+        weitereDvds = teile.drop(1)
+        val breitbild = diese.count { (it.info?.seitenverhaeltnis ?: 1.78) >= 1.5 } * 2 >= diese.size
+        val ordner = File(context.getExternalFilesDir(null) ?: context.filesDir, "dvd").apply { deleteRecursively(); mkdirs() }
+        val gesamt = diese.sumOf { it.info!!.sekunden }
+        val frei = (context.getExternalFilesDir(null) ?: context.filesDir).usableSpace
+        val brauche = ((rate + VideoDvd.AUDIO_KBIT + 16) * 1000.0 / 8 * gesamt * 2.1).toLong()        // MPEG + VIDEO_TS
+        if (frei < brauche) { meldung = tr("Auf dem Handy fehlt Platz: {g} nötig, {f} frei.", "g" to io.github.veritasx1.liburn.ui.groesse(brauche), "f" to io.github.veritasx1.liburn.ui.groesse(frei)); return }
+        abbruch.set(false)
+        vorgang = Vorgang(tr("„{name}“ als Video-DVD", "name" to video.titel.ifBlank { tr("Video-DVD") }), Phase.VORBEREITEN, brennt = isoZiel == null)
+        seite = Seite.VORGANG
+        BrennDienst.starten(context, vorgang!!.titel)
+        val fuenf = video.kapitelFuenfMin
+        val titel = video.titel
+        faden.execute {
+            val ergebnis = runCatching {
+                // 1. convert – honest time left from the speed so far
+                val vobs = mutableListOf<Pair<File, Double>>()
+                var fertigS = 0.0
+                diese.forEachIndexed { i, c ->
+                    val ziel = File(ordner, "%02d.mpg".format(i + 1))
+                    val vorher = fertigS
+                    VideoDvd.umwandeln(context, c, ziel, rate, breitbild, abbruch) { s ->
+                        val f = vorher + s
+                        haupt.post {
+                            vorgang = vorgang?.copy(phase = Phase.VORBEREITEN, fertig = (f * 10).toLong(), gesamt = (gesamt * 10).toLong(),
+                                hinweis = tr("Umwandeln: Clip {n} von {gesamt}", "n" to (i + 1), "gesamt" to diese.size))
+                            BrennDienst.melden(context, vorgang?.titel ?: "", f / gesamt)
+                        }
+                    }
+                    fertigS += c.info!!.sekunden
+                    vobs += ziel to c.info!!.sekunden
+                }
+                // 2. the DVD's structure
+                haupt.post { vorgang = vorgang?.copy(hinweis = tr("DVD-Struktur anlegen"), fertig = 0, gesamt = 0) }
+                val aus = File(ordner, "DVD")
+                val steuer = File(ordner, "dvdauthor.xml").apply { writeText(VideoDvd.steuerdatei(aus, vobs, breitbild, fuenf)) }
+                VideoDvd.autorisieren(context, steuer)
+                vobs.forEach { it.first.delete() }                      // the MPEGs are in the VOBs now
+                // 3. UDF/ISO and burn, closed (a DVD player wants a closed disc), then check
+                haupt.post { vorgang = vorgang?.copy(hinweis = null) }
+                val iso = IsoBild(VideoDvd.baum(aus), titel.ifBlank { "DVD" }.uppercase(), polster = 0, udf = true)
+                if (isoZiel != null) {
+                    // card point 5 / testing without a blank: the DVD as an ISO file
+                    haupt.post { vorgang = vorgang?.copy(phase = Phase.BRENNEN, hinweis = tr("ISO-Datei schreiben")) }
+                    context.contentResolver.openOutputStream(isoZiel, "w")?.use { o -> iso.schreiben { o.write(it) } }
+                        ?: throw java.io.IOException(tr("Die Datei lässt sich nicht anlegen."))
+                    true
+                } else {
+                    val m2 = b!!.mmc.medium() ?: throw IllegalStateException(tr("Keine CD oder DVD eingelegt"))
+                    val bv = Brennvorgang(b.mmc, beobachter(), abbruch)
+                    val sha = bv.brennen(m2, Abbild(iso.bloecke) { iso.schreiben(it) }, 0, true, optionen.tempoKBs)
+                    bv.pruefen(0, iso.bloecke, sha)
+                }
+            }
+            haupt.post {
+                ordner.deleteRecursively()
+                BrennDienst.beenden(context)
+                val gut = ergebnis.getOrNull() == true
+                vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = gut, hinweis = null,
+                    ergebnis = ergebnis.fold(
+                        { ok -> if (ok && isoZiel != null) tr("Video-DVD als ISO-Datei gesichert.")
+                                else if (ok) (if (weitereDvds.isEmpty()) tr("Video-DVD gebrannt und geprüft – sie läuft im DVD-Spieler.")
+                                         else tr("DVD {n} fertig. Für den Rest bitte die nächste DVD einlegen.", "n" to 1))
+                                else tr("Gebrannt, aber beim Prüfen weicht etwas ab. Die Scheibe besser nicht verwenden.") },
+                        { e -> if (e is Abgebrochen) tr("Abgebrochen.") else tr("Video-DVD ging nicht: {grund}", "grund" to tr(e.message ?: e.toString())) }))
+                if (!gut) weitereDvds = emptyList()
+                mediumPruefen()
+            }
+        }
+    }
+
+    /** The next DVD of a long project. */
+    fun naechsteDvd() { weitereDvds.firstOrNull()?.let { videoBrennen(it) } }
 
     // ---------- B6: share → LiBurn, the basket ----------
 

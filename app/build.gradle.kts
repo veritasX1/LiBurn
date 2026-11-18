@@ -19,8 +19,8 @@ android {
         applicationId = "io.github.veritasx1.liburn"
         minSdk = 29
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.4.3"
+        versionCode = 8
+        versionName = "0.5.0"
     }
 
     signingConfigs {
@@ -49,6 +49,10 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    // Card 98cd85a0: FFmpeg and dvdauthor are programs in jniLibs – unpacked as files the app may start
+    packaging { jniLibs.useLegacyPackaging = true }
+    defaultConfig { ndk { abiFilters += listOf("arm64-v8a") } }
 
     testOptions {
         unitTests.isIncludeAndroidResources = true

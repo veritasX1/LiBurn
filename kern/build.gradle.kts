@@ -13,6 +13,12 @@ android {
     }
 }
 
+android {
+    testOptions {
+        unitTests.all { t -> (project.findProperty("videots") as String?)?.let { t.systemProperty("liburn.videots", it) } }
+    }
+}
+
 dependencies {
     testImplementation("junit:junit:4.13.2")
 }

@@ -5,3 +5,4 @@ build/
 keystore.properties
 .kotlin/
 local.properties
+app/src/main/jniLibs/
