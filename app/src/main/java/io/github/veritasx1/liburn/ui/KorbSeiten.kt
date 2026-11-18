@@ -36,8 +36,9 @@ fun TeilenSeite(m: BrennerModell) {
     Column(Modifier.fillMaxSize().background(p.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
         NavLeiste(tr("LiBurn"), tr("Geteilt"), { m.geteilt.clear(); m.seite = Seite.START })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 24.dp)) {
-            Abschnitt(tr("{n} Objekte · {g}", "n" to m.geteilt.size, "g" to groesse(groesse))) {
-                if (m.geteilt.isEmpty()) {
+            Abschnitt(objekte(m.geteilt.size) + " · " + groesse(groesse), fuss = m.meldung) {
+                if (m.geteilt.isEmpty() && m.teilenGelesen) Zeile(tr("Nichts davon ließ sich lesen."), aktiv = false, trenner = false)
+                else if (m.geteilt.isEmpty()) {
                     Zeile(tr("Wird gelesen …"), trenner = false)
                     Fortschritt(-1f, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp))
                 }
@@ -72,7 +73,7 @@ fun KorbSeite(m: BrennerModell) {
     Column(Modifier.fillMaxSize().background(p.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
         NavLeiste(tr("LiBurn"), tr("Brennkorb"), { m.seite = Seite.START })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 24.dp)) {
-            Abschnitt(tr("{n} Objekte · {g}", "n" to k.eintraege.size, "g" to groesse(k.groesse)),
+            Abschnitt(objekte(k.eintraege.size) + " · " + groesse(k.groesse),
                 fuss = when {
                     md == null -> tr("Keine CD oder DVD eingelegt.")
                     frei == null -> tr("Auf diese Scheibe lässt sich nichts mehr brennen.")
@@ -91,6 +92,8 @@ fun KorbSeite(m: BrennerModell) {
     if (leeren) BestaetigungsBlatt(tr("Brennkorb leeren?"), tr("Die Kopien im Brennkorb werden gelöscht. Die Originale bleiben, wo sie sind."),
         tr("Leeren"), tr("Abbrechen"), { leeren = false }) { leeren = false; k.eintraege.toList().forEach { k.entfernen(it) } }
 }
+
+fun objekte(n: Int) = if (n == 1) tr("1 Objekt") else tr("{n} Objekte", "n" to n)
 
 /** What a further session costs (card 3134a49e: honest): CD ≈ 13,5 MB each, DVD±R little, DVD±RW nothing. */
 fun sitzungsHinweis(md: Medium?): String = when {

@@ -144,7 +144,6 @@
  "Wird übernommen": "Copying",
  "Zum Brennen den Brenner anschließen und eine Scheibe einlegen.": "To burn, connect the burner and insert a disc.",
  "leer": "empty",
- "{n} Objekte · {g}": "{n} items · {g}",
  "„{name}“ lässt sich nicht öffnen.": "“{name}” cannot be opened.",
  "2 Sekunden Pause zwischen den Titeln": "2-Second Pause Between Tracks",
  "Album": "Album",
@@ -177,5 +176,11 @@
  "Titel hinzufügen …": "Add Tracks …",
  "Titel {n} von {gesamt} einlesen": "Reading track {n} of {gesamt}",
  "Zu lang – {zeit} zu viel.": "Too long – {zeit} too much.",
- "von {zeit}": "of {zeit}"
+ "von {zeit}": "of {zeit}",
+ "{n} geteilte Objekte ließen sich nicht lesen.": "{n} shared items could not be read.",
+ "Nichts davon ließ sich lesen.": "None of it could be read.",
+ "Spur schließen (Scheibe bleibt offen)": "Closing track (disc stays open)",
+ "1 Objekt": "1 item",
+ "{n} Objekte": "{n} items",
+ "Offen · 1 Sitzung": "Open · 1 session"
 }

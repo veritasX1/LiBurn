@@ -72,6 +72,12 @@ data class Sense(val key: Int, val asc: Int, val ascq: Int, val fortschritt: Flo
     }
 }
 
+/** Where the core writes what went wrong (Michelle 18.11.: nothing of LiBurn in logcat) – the app sets Android's log. */
+object Protokoll {
+    @Volatile var ausgabe: (String) -> Unit = {}
+    fun melden(text: String) = runCatching { ausgabe(text) }
+}
+
 /** The drive refused a command (CHECK CONDITION); [sense] says why. */
 class ScsiFehler(val sense: Sense?, nachricht: String) : Exception(nachricht)
 
@@ -94,6 +100,7 @@ class BulkOnly(private val rohr: Rohr, private val lun: Int = 0) : Transport {
         val r = roh(cdb, richtung, laenge, daten, zeitMs)
         if (r.status == 1) {
             val s = senseHolen()
+            Protokoll.melden("SCSI %s → %s".format(cdb.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }, s ?: "ohne Sense"))
             throw ScsiFehler(s, s?.klartext ?: "Das Laufwerk meldet einen Fehler (Befehl %02X).".format(cdb[0].toInt() and 0xFF))
         }
         return r.daten

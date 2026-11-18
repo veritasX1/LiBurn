@@ -137,7 +137,8 @@ data class DiscInfo(val loeschbar: Boolean, val status: Int, val letzteSitzung: 
 }
 
 /** READ TRACK INFORMATION (MMC-6 §6.27). */
-data class SpurInfo(val spur: Int, val leer: Boolean, val naechsteAdresse: Long?, val freieBloecke: Long, val groesse: Long) {
+data class SpurInfo(val spur: Int, val leer: Boolean, val naechsteAdresse: Long?, val freieBloecke: Long, val groesse: Long,
+                    val start: Long = 0) {
     companion object {
         fun aus(d: ByteArray): SpurInfo? {
             if (d.size < 28) return null
@@ -148,6 +149,7 @@ data class SpurInfo(val spur: Int, val leer: Boolean, val naechsteAdresse: Long?
                 naechsteAdresse = if (nwaGueltig) u32(d, 12) else null,
                 freieBloecke = u32(d, 16),
                 groesse = u32(d, 24),
+                start = u32(d, 8),
             )
         }
     }
@@ -366,25 +368,31 @@ class Mmc(private val t: Transport) {
         throw UsbFehler("Das Laufwerk wird nicht fertig")
     }
 
-    fun synchronisieren() {
+    /** Immed first (the drive answers at once, we ask until it is ready); a drive that does not take Immed there answers
+     *  5/24/00 – then the same without (Michelle 18.11.: the VW-BN1 refused at „Abschließen“ this way). */
+    private fun mitOderOhneImmed(mit: ByteArray, ohne: ByteArray) {
         try {
-            t.befehl(byteArrayOf(0x35, 0x02, 0, 0, 0, 0, 0, 0, 0, 0), zeitMs = 600_000)   // Immed
+            t.befehl(mit, zeitMs = 600_000)
         } catch (e: ScsiFehler) {
-            if (e.sense?.beschaeftigt != true) throw e
+            when {
+                e.sense?.beschaeftigt == true -> Unit
+                e.sense?.key == 5 && e.sense.asc == 0x24 -> {
+                    Protokoll.melden("ohne Immed: %02X".format(ohne[0].toInt() and 0xFF))
+                    t.befehl(ohne, zeitMs = 30 * 60_000)
+                }
+                else -> throw e
+            }
         }
         warten()
     }
 
+    fun synchronisieren() = mitOderOhneImmed(byteArrayOf(0x35, 0x02, 0, 0, 0, 0, 0, 0, 0, 0), byteArrayOf(0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+
     /** CLOSE TRACK/SESSION: [funktion] 1 track, 2 session (CD: finalises when the write page says no next session),
      *  6 finalise a DVD+R. */
-    fun schliessen(funktion: Int, spur: Int = 0) {
-        try {
-            t.befehl(byteArrayOf(0x5B, 0x01, funktion.toByte(), 0, (spur shr 8).toByte(), spur.toByte(), 0, 0, 0, 0), zeitMs = 600_000)
-        } catch (e: ScsiFehler) {
-            if (e.sense?.beschaeftigt != true) throw e
-        }
-        warten()
-    }
+    fun schliessen(funktion: Int, spur: Int = 0) = mitOderOhneImmed(
+        byteArrayOf(0x5B, 0x01, funktion.toByte(), 0, (spur shr 8).toByte(), spur.toByte(), 0, 0, 0, 0),
+        byteArrayOf(0x5B, 0x00, funktion.toByte(), 0, (spur shr 8).toByte(), spur.toByte(), 0, 0, 0, 0))
 
     /** RESERVE TRACK for disc-at-once on DVD-R: the track's exact size. */
     fun spurReservieren(bloecke: Long) {

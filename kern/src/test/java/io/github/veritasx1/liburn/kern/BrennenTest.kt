@@ -155,4 +155,36 @@ class Brennen2Test {
         assertEquals(2, lw.discStatus)
         assertFalse(lw.mehrsitzungOffen)
     }
+
+    @Test
+    fun `Laufwerk ohne Immed wie der VW-BN1`() {
+        // Michelle 18.11.: „Brennen ging nicht: Das kann dieses Laufwerk nicht.“ at „Abschließen“
+        val lw = FalschesLaufwerk().apply { keinImmed = true }
+        val mmc = Mmc(BulkOnly(lw))
+        val b = Brennvorgang(mmc)
+        val s = IsoBild(Ordner("", zeit, mutableListOf(datei("a.jpg", 20_000, 1))), "X", datum = zeit)
+        val sha = b.brennen(mmc.medium()!!, Abbild(s.bloecke) { s.schreiben(it) }, 0, abschliessen = false)
+        assertEquals(listOf(1, 2), lw.geschlossen)
+        assertEquals(2, lw.befehle.count { it == 0x35 })              // with Immed refused, then without
+        assertTrue(b.pruefen(0, s.bloecke, sha))
+    }
+
+    @Test
+    fun `abgebrochene offene Spur wird geschlossen und nicht uebernommen`() {
+        val lw = FalschesLaufwerk()
+        val mmc = Mmc(BulkOnly(lw))
+        val b = Brennvorgang(mmc)
+        // the broken-off burn: write page set, 460 blocks written, then nothing more
+        val s1 = IsoBild(Ordner("", zeit, mutableListOf(datei("gross.jpg", 2_000_000, 1))), "Kaputt", datum = zeit)
+        mmc.schreibParameter(1, offenLassen = true, dvd = false)
+        val teil = java.io.ByteArrayOutputStream()
+        s1.schreiben { if (teil.size() < 460 * 2048) teil.write(it) }
+        mmc.schreiben(0, teil.toByteArray().copyOf(460 * 2048))
+        val m = mmc.medium()!!
+        assertEquals(Zustand.ANGEFANGEN, m.zustand)
+        assertFalse(b.abbildVollstaendig(0))                          // its volume ends far beyond what was written
+        assertTrue(b.offeneSpurSchliessen(m))
+        assertEquals(listOf(1, 2), lw.geschlossen)
+        assertFalse(b.offeneSpurSchliessen(mmc.medium()!!))          // only once
+    }
 }

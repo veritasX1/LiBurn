@@ -200,7 +200,7 @@ private fun MediumZeilen(md: Medium) {
     })
     Zeile(tr("Zustand"), when (md.zustand) {
         Zustand.LEER -> tr("Leer")
-        Zustand.ANGEFANGEN -> if (md.sitzungen > 0) tr("Offen · {n} Sitzungen", "n" to md.sitzungen) else tr("Offen")
+        Zustand.ANGEFANGEN -> when (md.sitzungen) { 0 -> tr("Offen"); 1 -> tr("Offen · 1 Sitzung"); else -> tr("Offen · {n} Sitzungen", "n" to md.sitzungen) }
         Zustand.ABGESCHLOSSEN -> tr("Abgeschlossen")
         Zustand.ANDERS -> tr("Unbekannt")
     })

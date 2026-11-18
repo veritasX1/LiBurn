@@ -42,6 +42,10 @@ class FalschesLaufwerk : Rohr {
     private var ausRest = 0
     private var ausAnzahl = 0
     var cue = ByteArray(0)
+    /** like the VW-BN1: SYNCHRONIZE CACHE / CLOSE with Immed → 5/24/00 */
+    var keinImmed = false
+    /** state of the last session: 0 empty, 1 incomplete, 3 complete */
+    var letzteSitzung = 0
     var audioModus = false
     /** blocks by LBA with their own size (lead-in 96, audio 2352, data 2048) */
     val roh = HashMap<Long, ByteArray>()
@@ -135,8 +139,9 @@ class FalschesLaufwerk : Rohr {
                 val g = if (ausAnzahl > 0) d.size / ausAnzahl else 2048
                 for (i in 0 until ausAnzahl) roh[ausLba + i] = d.copyOfRange(i * g, i * g + g)
                 if (g == 2048) for (i in 0 until d.size / 2048) scheibe[ausLba + i] = d.copyOfRange(i * 2048, i * 2048 + 2048)
-                nwa = maxOf(nwa, ausLba + d.size / 2048)
+                nwa = maxOf(nwa, ausLba + ausAnzahl.coerceAtLeast(1).toLong().let { if (g == 2048) (d.size / 2048).toLong() else it })
                 if (discStatus == 0) discStatus = 1
+                letzteSitzung = 1
             }
             0x55 -> {
                 val s = 8 + (((d[6].toInt() and 0xFF) shl 8) or (d[7].toInt() and 0xFF))
@@ -184,7 +189,7 @@ class FalschesLaufwerk : Rohr {
             0x46 -> antwort = konfiguration()
             0x51 -> if (profil == 0) fehler(2, 0x3A, 0) else antwort = ByteArray(34).also {
                 it[1] = 32
-                it[2] = ((if (loeschbar) 0x10 else 0) or discStatus).toByte()
+                it[2] = ((if (loeschbar) 0x10 else 0) or (letzteSitzung shl 2) or discStatus).toByte()
                 it[3] = 1; it[4] = 1; it[5] = 1; it[6] = 1
                 it[17] = 97; it[18] = 26; it[19] = 66           // ATIP lead-in start 97:26:66 = LBA −11634
             }
@@ -205,9 +210,11 @@ class FalschesLaufwerk : Rohr {
             0x5A -> antwort = if ((cdb[2].toInt() and 0x3F) == 0x2A)
                 ByteArray(8 + 30).also { it[1] = 36; it[8] = 0x2A; it[9] = 28; it[8 + 6] = (ladeArt shl 5).toByte() }
             else ByteArray(8 + 52).also { it[1] = (6 + 52).toByte(); it[8] = 0x85.toByte(); it[9] = 50 }
-            0x55, 0x35, 0xBB, 0x5D -> Unit
-            0x5B -> {
+            0x35 -> if (keinImmed && (cdb[1].toInt() and 0x02) != 0) fehler(5, 0x24, 0)
+            0x55, 0xBB, 0x5D -> Unit
+            0x5B -> if (keinImmed && (cdb[1].toInt() and 0x01) != 0) fehler(5, 0x24, 0) else {
                 val f = cdb[2].toInt() and 0x07
+                if (f == 2) letzteSitzung = 0
                 geschlossen += f
                 if (f == 2) discStatus = if (mehrsitzungOffen) 1 else 2
                 if (f == 6) discStatus = 2

@@ -54,6 +54,30 @@ class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = ob
         beobachter.phase(Phase.FERTIG)
     }
 
+    /** A burn that broke off before closing (Michelle 18.11.: 0,9 MB written, then refused) leaves a half-written open
+     *  track. It is closed first – with the session left open – so the disc can take a new, complete session. */
+    fun offeneSpurSchliessen(m: Medium): Boolean {
+        if (m.profil !in setOf(0x09, 0x0A, 0x11, 0x14, 0x15, 0x1B, 0x2B)) return false
+        val di = mmc.discInfo() ?: return false
+        if (di.status != 1 || di.letzteSitzung != 1) return false            // last session incomplete?
+        val s = mmc.spurInfo(di.letzteSpurLetzteSitzung) ?: return false
+        val nwa = s.naechsteAdresse ?: return false
+        if (s.leer || nwa <= s.start) return false                           // nothing written in it
+        Protokoll.melden("offene Spur ${s.spur} (Start ${s.start}, NWA $nwa) wird geschlossen")
+        if (m.istCd) mmc.schreibParameter(1, offenLassen = true, dvd = false)
+        else if (m.profil in setOf(0x11, 0x14, 0x15)) mmc.schreibParameter(0, offenLassen = true, dvd = true, festesPaket = true)
+        mmc.schliessen(1, s.spur)
+        mmc.schliessen(2)
+        return true
+    }
+
+    /** Is the ISO 9660 volume from [start] complete on the disc – its last block readable? (A broken-off one is not
+     *  taken over into the next session.) */
+    fun abbildVollstaendig(start: Long): Boolean {
+        val ende = volumenEnde(start) ?: return false
+        return runCatching { mmc.lesen(ende - 1, 1).size == 2048 }.getOrDefault(false)
+    }
+
     /** Burns [abbild] onto [m] from [start]; [abschliessen] closes the disc (else a further session stays possible).
      *  Returns the image's SHA-256 (for [pruefen]). */
     fun brennen(m: Medium, abbild: Abbild, start: Long, abschliessen: Boolean, tempoKBs: Int? = null): ByteArray {
@@ -64,6 +88,7 @@ class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = ob
             throw IllegalStateException("Zu groß für die Scheibe")
         mmc.tempoSetzen(tempoKBs)
         val profil = m.profil
+        offeneSpurSchliessen(m)
         val cd = m.istCd
         when (profil) {
             0x09, 0x0A -> mmc.schreibParameter(schreibart = 1, offenLassen = !abschliessen, dvd = false)

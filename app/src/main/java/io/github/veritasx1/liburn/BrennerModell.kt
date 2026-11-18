@@ -61,6 +61,10 @@ data class Vorgang(
     val gut: Boolean? = null,
     /** a more exact phase text („Titel 3 von 12 einlesen“) */
     val hinweis: String? = null,
+    /** a burn (not saving an ISO file): the result offers „Auswerfen“ */
+    val brennt: Boolean = true,
+    /** the disc stays open: the closing step is „Sitzung schließen“, not „Abschließen“ */
+    val offen: Boolean = false,
 )
 
 /** Burn options (B2 point 3): speed (null = fastest), close the disc, check afterwards. */
@@ -236,7 +240,8 @@ class BrennerModell(private val context: Context) {
                 !rw && m.zustand == Zustand.ANGEFANGEN -> b.mmc.letzteSitzungStart()
                 else -> null
             }
-            val alt = altStart?.let { s -> runCatching { AlteSitzung.lesen({ l, n -> b.mmc.lesen(l, n) }, s) }.getOrNull() }
+            // only a complete earlier session is taken over (one that broke off has files that end in nothing)
+            val alt = altStart?.takeIf { bv.abbildVollstaendig(it) }?.let { s -> runCatching { AlteSitzung.lesen({ l, n -> b.mmc.lesen(l, n) }, s) }.getOrNull() }
             val wurzel = if (alt != null) AlteSitzung.zusammenfuehren(alt, neu) else neu
             val iso = IsoBild(wurzel, name, startLba = start, polster = if (m.istCd) 150 else 0)
             start to Abbild(iso.bloecke) { iso.schreiben(it) }
@@ -320,12 +325,21 @@ class BrennerModell(private val context: Context) {
 
     // ---------- B6: share → LiBurn, the basket ----------
 
+    var teilenGelesen by mutableStateOf(false)
+        private set
+
     fun teilen(uris: List<Uri>) {
         geteilt.clear()
+        teilenGelesen = false
+        meldung = null
         seite = Seite.TEILEN
         leser.execute {
             val w = uris.mapNotNull { runCatching { Quellen.datei(context, it) }.getOrNull() }
-            haupt.post { geteilt += w }
+            haupt.post {
+                geteilt += w
+                teilenGelesen = true
+                if (w.size < uris.size) meldung = tr("{n} geteilte Objekte ließen sich nicht lesen.", "n" to (uris.size - w.size))
+            }
         }
     }
 
@@ -391,12 +405,14 @@ class BrennerModell(private val context: Context) {
         val b = brenner ?: return
         val opt = optionen.copy(abschliessen = abschliessen, pruefen = pruefen)
         abbruch.set(false)
-        vorgang = Vorgang(titel)
+        vorgang = Vorgang(titel, offen = !abschliessen)
         seite = Seite.VORGANG
         faden.execute {
             val bv = Brennvorgang(b.mmc, beobachter(), abbruch)
             val ergebnis = runCatching {
-                val m = b.mmc.medium() ?: throw IllegalStateException(tr("Keine CD oder DVD eingelegt"))
+                val m0 = b.mmc.medium() ?: throw IllegalStateException(tr("Keine CD oder DVD eingelegt"))
+                // a burn that broke off left an open track: close it first, then the disc takes a new session
+                val m = if (bv.offeneSpurSchliessen(m0)) b.mmc.medium() ?: m0 else m0
                 val (start, abbild) = abbildMachen(b, m, bv)
                 val sha = bv.brennen(m, abbild, start, opt.abschliessen, opt.tempoKBs)
                 if (opt.pruefen) bv.pruefen(start, abbild.bloecke, sha) else null
@@ -417,7 +433,7 @@ class BrennerModell(private val context: Context) {
         val name = projekt.name.ifBlank { tr("Daten") }
         val iso = IsoBild(projekt.wurzel(), name)
         abbruch.set(false)
-        vorgang = Vorgang(tr("ISO-Datei sichern"), Phase.BRENNEN, 0, iso.bloecke)
+        vorgang = Vorgang(tr("ISO-Datei sichern"), Phase.BRENNEN, 0, iso.bloecke, brennt = false)
         seite = Seite.VORGANG
         leser.execute {
             val e = runCatching {

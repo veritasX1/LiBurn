@@ -144,7 +144,6 @@
  "Wird übernommen": "Copie",
  "Zum Brennen den Brenner anschließen und eine Scheibe einlegen.": "Pour graver, branchez le graveur et insérez un disque.",
  "leer": "vide",
- "{n} Objekte · {g}": "{n} éléments · {g}",
  "„{name}“ lässt sich nicht öffnen.": "« {name} » ne peut pas être ouvert.",
  "2 Sekunden Pause zwischen den Titeln": "Pause de 2 secondes entre les titres",
  "Album": "Album",
@@ -177,5 +176,11 @@
  "Titel hinzufügen …": "Ajouter des titres …",
  "Titel {n} von {gesamt} einlesen": "Lecture du titre {n} sur {gesamt}",
  "Zu lang – {zeit} zu viel.": "Trop long – {zeit} de trop.",
- "von {zeit}": "sur {zeit}"
+ "von {zeit}": "sur {zeit}",
+ "{n} geteilte Objekte ließen sich nicht lesen.": "{n} éléments partagés n’ont pas pu être lus.",
+ "Nichts davon ließ sich lesen.": "Rien n’a pu être lu.",
+ "Spur schließen (Scheibe bleibt offen)": "Fermeture de la piste (le disque reste ouvert)",
+ "1 Objekt": "1 élément",
+ "{n} Objekte": "{n} éléments",
+ "Offen · 1 Sitzung": "Ouvert · 1 session"
 }

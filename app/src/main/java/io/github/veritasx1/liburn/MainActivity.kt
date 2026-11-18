@@ -37,6 +37,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Texte.laden(this)
+        // Michelle 18.11.: the core's refusals (command and sense) go to logcat under „LiBurn“
+        io.github.veritasx1.liburn.kern.Protokoll.ausgabe = { android.util.Log.w("LiBurn", it) }
         enableEdgeToEdge()
         modell = BrennerModell(applicationContext)
         val filter = IntentFilter().apply {

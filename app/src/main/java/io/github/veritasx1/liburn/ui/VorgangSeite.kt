@@ -48,7 +48,7 @@ fun VorgangSeite(m: BrennerModell) {
             Phase.VORBEREITEN -> tr("Vorbereiten")
             Phase.FORMATIEREN -> tr("Scheibe vorbereiten (Formatieren)")
             Phase.BRENNEN -> tr("Brennen")
-            Phase.ABSCHLIESSEN -> tr("Abschließen")
+            Phase.ABSCHLIESSEN -> if (v.offen) tr("Spur schließen (Scheibe bleibt offen)") else tr("Abschließen")
             Phase.PRUEFEN -> tr("Prüfen")
             Phase.FERTIG -> tr("Fertig")
         }
@@ -69,7 +69,7 @@ fun VorgangSeite(m: BrennerModell) {
             }
         } else {
             Abschnitt(v.titel, fuss = v.ergebnis) {
-                Zeile(tr("Auswerfen"), farbe = p.blue) { m.auswerfen() }
+                if (v.brennt) Zeile(tr("Auswerfen"), farbe = p.blue) { m.auswerfen() }
                 Zeile(tr("Fertig"), farbe = p.blue, trenner = false) { m.vorgangFertig() }
             }
         }
