@@ -251,17 +251,14 @@ object VideoDvd {
             "-loglevel", "error", mpg.path), tr("Menü ging nicht: {grund}"))
         val xml = File(ordner, "menue.xml")
         xml.writeText(buildString {
-            append("<subpictures format="PAL"><stream><spu force="yes" start="00:00:00.00" ")
-            append("highlight="${File(ordner, "markiert.png").path}" select="${File(ordner, "gewaehlt.png").path}">
-")
+            append("<subpictures format=\"PAL\"><stream><spu force=\"yes\" start=\"00:00:00.00\" ")
+            append("highlight=\"${File(ordner, "markiert.png").path}\" select=\"${File(ordner, "gewaehlt.png").path}\">\n")
             knoepfe.forEachIndexed { i, k ->
                 val hoch = if (i > 0) "b${i}" else "b${knoepfe.size}"
                 val runter = if (i < knoepfe.size - 1) "b${i + 2}" else "b1"
-                append("<button name="b${i + 1}" x0="${k.x0}" y0="${k.y0}" x1="${k.x1}" y1="${k.y1}" up="$hoch" down="$runter"/>
-")
+                append("<button name=\"b${i + 1}\" x0=\"${k.x0}\" y0=\"${k.y0}\" x1=\"${k.x1}\" y1=\"${k.y1}\" up=\"$hoch\" down=\"$runter\"/>\n")
             }
-            append("</spu></stream></subpictures>
-")
+            append("</spu></stream></subpictures>\n")
         })
         val mitKnoepfen = File(ordner, "menue-knoepfe.mpg")
         val pr = ProcessBuilder(programm(c, "spumux").path, "-s", "0", xml.path).redirectInput(mpg).redirectOutput(mitKnoepfen)
