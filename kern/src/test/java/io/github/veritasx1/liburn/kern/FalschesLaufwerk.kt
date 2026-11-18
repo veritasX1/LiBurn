@@ -84,6 +84,11 @@ class FalschesLaufwerk : Rohr {
         val ein = (daten[12].toInt() and 0x80) != 0
         val cdb = daten.copyOfRange(15, 15 + daten[14])
         ausfuehren(cdb)
+        // like a real drive: answers with a length tell it in their first two bytes
+        val op = cdb[0].toInt() and 0xFF
+        if (op in setOf(0x43, 0x51, 0x52, 0x5A, 0xAD) && antwort.size >= 4 && antwort[0].toInt() == 0 && antwort[1].toInt() == 0) {
+            antwort[0] = ((antwort.size - 2) shr 8).toByte(); antwort[1] = (antwort.size - 2).toByte()
+        }
         if (!ein && n > 0) {
             ausCdb = cdb[0].toInt() and 0xFF; ausPuffer.reset(); ausRest = n; ausLba = if (cdb.size >= 6) u32s(cdb, 2) else 0
             ausAnzahl = if (cdb.size >= 10 && ausCdb == 0x2A) ((cdb[7].toInt() and 0xFF) shl 8) or (cdb[8].toInt() and 0xFF) else 0

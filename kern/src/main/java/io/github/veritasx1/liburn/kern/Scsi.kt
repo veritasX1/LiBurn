@@ -131,7 +131,8 @@ class BulkOnly(private val rohr: Rohr, private val lun: Int = 0) : Transport {
             else if (op == 0x46) (if (d.size >= 4) ((d[0].toLong() and 0xFF shl 24) or (d[1].toLong() and 0xFF shl 16) or
                 (d[2].toLong() and 0xFF shl 8) or (d[3].toLong() and 0xFF)).toInt() + 4 else laenge)
             else (((d[0].toInt() and 0xFF) shl 8) or (d[1].toInt() and 0xFF)) + 2
-        val n = gesamt.coerceIn(kopf, laenge)
+        // a drive that tells no sensible length: ask as before
+        val n = if (gesamt <= kopf) laenge else gesamt.coerceAtMost(laenge)
         setzen(n)
         return n
     }
