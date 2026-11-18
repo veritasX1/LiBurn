@@ -107,7 +107,7 @@ fun VideoSeite(m: BrennerModell) {
                     else -> tr("passt: {zeit} h von {max} h bei „{q}“", "zeit" to zeitH(v.sekunden / 60), "max" to zeitH(passtMin), "q" to qualitaetName(v.qualitaet))
                 }) {
                     Zeile(tr("Qualität"), qualitaetName(v.qualitaet), onClick = { qualitaetWahl = true })
-                    Zeile(tr("Spielzeit"), zeitH(v.sekunden / 60) + " h", trenner = false)
+                    Zeile(tr("Spielzeit"), spielzeit(v.sekunden), trenner = false)
                 }
 
                 Abschnitt(tr("Clips"), fuss = tr("Jeder Clip wird ein Kapitel. Antippen zum Verschieben oder Entfernen.")) {
@@ -175,6 +175,10 @@ fun VideoSeite(m: BrennerModell) {
 }
 
 fun zeitH(minuten: Double) = "%d:%02d".format((minuten / 60).toInt(), (minuten % 60).toInt())
+
+/** Michelle 18.11.: 47 s showed as „0:00 h“ – under an hour as minutes and seconds. */
+fun spielzeit(sekunden: Double) = if (sekunden < 3600) tr("{zeit} min", "zeit" to "%d:%02d".format((sekunden / 60).toInt(), (sekunden % 60).toInt()))
+    else zeitH(sekunden / 60) + " h"
 
 fun qualitaetName(q: Qualitaet) = when (q) {
     Qualitaet.PASSEND -> tr("Passend")

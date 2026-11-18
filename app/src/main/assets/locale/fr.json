@@ -235,5 +235,7 @@
  "Menü ging nicht: {grund}": "Le menu n’a pas fonctionné : {grund}",
  "Ohne Menü spielt die DVD sofort los.": "Sans menu, le DVD démarre aussitôt.",
  "Das Menü zeigt ein Standbild des ersten Clips, den Titel und die Clips zum Anwählen.": "Le menu affiche une image du premier clip, le titre et les clips à choisir.",
- "Noch kein Clip ist geprüft – erst dann geht es weiter.": "Aucun clip n’est encore vérifié – ensuite seulement on peut continuer."
+ "Noch kein Clip ist geprüft – erst dann geht es weiter.": "Aucun clip n’est encore vérifié – ensuite seulement on peut continuer.",
+ "{zeit} min": "{zeit} min",
+ "Das Handy kann dabei liegen bleiben – LiBurn läuft mit einer Mitteilung weiter.": "Le téléphone peut rester posé – LiBurn continue avec une notification."
 }

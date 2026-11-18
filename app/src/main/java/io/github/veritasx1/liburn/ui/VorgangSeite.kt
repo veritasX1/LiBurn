@@ -58,7 +58,8 @@ fun VorgangSeite(m: BrennerModell) {
             // time left from the rate so far – only once a few seconds have passed, else it jumps about
             val rest = if (anteil in 0.02f..0.999f && sek > 5) ((sek / anteil) * (1 - anteil)).toLong() else null
             val gesamtSek = (jetzt - v.seit) / 1000
-            Abschnitt(v.titel, fuss = tr("Den Brenner nicht trennen und das Handy nicht bewegen. Der Bildschirm bleibt an.")) {
+            Abschnitt(v.titel, fuss = if (v.brennt) tr("Den Brenner nicht trennen und das Handy nicht bewegen. Der Bildschirm bleibt an.")
+                                      else tr("Das Handy kann dabei liegen bleiben – LiBurn läuft mit einer Mitteilung weiter.")) {
                 Zeile(v.hinweis ?: phase, if (anteil >= 0) "%d %%".format((anteil * 100).toInt()) else null)
                 Zeile(tr("Restzeit"), rest?.let { "%d:%02d".format(it / 60, it % 60) } ?: "–")
                 Zeile(tr("Läuft seit"), "%d:%02d".format(gesamtSek / 60, gesamtSek % 60), trenner = false)

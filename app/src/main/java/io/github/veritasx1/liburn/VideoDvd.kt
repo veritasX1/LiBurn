@@ -336,16 +336,19 @@ object VideoDvd {
         val sb = StringBuilder()
         val ws = if (breitbild) " widescreen=\"nopanscan\"" else ""
         sb.append("<dvdauthor dest=\"${ziel.path}\">\n")
-        if (menue == null) sb.append(" <vmgm><fpc>jump title 1;</fpc></vmgm>\n")
+        // Michelle 18.11.: jumping to a chapter is not allowed from the VMGM – the menu is the title set's own (VTSM), the
+        // disc's start jumps there, its buttons to the title or a chapter, the title's end calls it again
+        if (menue == null) sb.append(" <vmgm><fpc>jump title 1;</fpc></vmgm>\n <titleset>\n")
         else {
-            sb.append(" <vmgm><fpc>jump menu 1;</fpc>\n  <menus>\n   <video format=\"pal\" aspect=\"${if (breitbild) "16:9" else "4:3"}\"$ws/>\n")
-            sb.append("   <pgc entry=\"title\">\n    <vob file=\"${menue.first.path}\" pause=\"inf\"/>\n")
+            sb.append(" <vmgm><fpc>jump titleset 1 menu;</fpc></vmgm>\n <titleset>\n")
+            sb.append("  <menus>\n   <video format=\"pal\" aspect=\"${if (breitbild) "16:9" else "4:3"}\"$ws/>\n")
+            sb.append("   <pgc entry=\"root\">\n    <vob file=\"${menue.first.path}\" pause=\"inf\"/>\n")
             menue.second.forEachIndexed { i, k ->
                 sb.append("    <button name=\"b${i + 1}\">jump title 1${if (k.kapitel > 1) " chapter ${k.kapitel}" else ""};</button>\n")
             }
-            sb.append("   </pgc>\n  </menus>\n </vmgm>\n")
+            sb.append("   </pgc>\n  </menus>\n")
         }
-        sb.append(" <titleset>\n  <titles>\n")
+        sb.append("  <titles>\n")
         sb.append("   <video format=\"pal\" aspect=\"${if (breitbild) "16:9" else "4:3"}\"$ws/>\n")
         sb.append("   <audio format=\"ac3\" lang=\"de\"/>\n   <pgc>\n")
         for ((f, dauer) in vobs) {
@@ -353,7 +356,7 @@ object VideoDvd {
             if (fuenfMin) { var t = 300.0; while (t < dauer - 30) { kap += t; t += 300.0 } }
             sb.append("    <vob file=\"${f.path}\" chapters=\"${kap.joinToString(",") { zeit(it) }}\"/>\n")
         }
-        sb.append(if (menue != null) "    <post>call vmgm menu 1;</post>\n" else "    <post>exit;</post>\n")
+        sb.append(if (menue != null) "    <post>call menu;</post>\n" else "    <post>exit;</post>\n")
         sb.append("   </pgc>\n  </titles>\n </titleset>\n</dvdauthor>\n")
         return sb.toString()
     }
