@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CD/DVD drives over USB: mass storage (8), MMC-5/ATAPI (2) or SFF-8070i (5), Bulk-Only (0x50 = 80).
+     Not subclass 6: every USB stick has it – such burners are found in the app all the same. -->
+<resources>
+    <usb-device class="8" subclass="2" protocol="80" />
+    <usb-device class="8" subclass="5" protocol="80" />
+</resources>
