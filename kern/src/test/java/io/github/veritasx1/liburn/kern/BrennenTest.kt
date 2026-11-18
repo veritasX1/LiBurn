@@ -145,15 +145,30 @@ class Brennen2Test {
 
     @Test
     fun `offene CD-R spaeter abschliessen`() {
+        // Michelle 18.11.: „Abgeschlossen“ was said, the disc stayed open – CLOSE SESSION on an empty session does nothing
         val lw = FalschesLaufwerk()
         val mmc = Mmc(BulkOnly(lw))
         val b = Brennvorgang(mmc)
         val s1 = IsoBild(Ordner("", zeit, mutableListOf(datei("a.jpg", 10_000, 1))), "Offen", datum = zeit)
         b.brennen(mmc.medium()!!, Abbild(s1.bloecke) { s1.schreiben(it) }, 0, abschliessen = false)
         assertEquals(1, lw.discStatus)
-        b.abschliessen(mmc.medium()!!)
+        try {
+            b.abschliessen(mmc.medium()!!)
+            org.junit.Assert.fail("darf nicht „abgeschlossen“ melden")
+        } catch (e: IllegalStateException) {
+            assertEquals(Brennvorgang.NICHT_ABGESCHLOSSEN, e.message)
+        }
+        assertEquals(1, lw.discStatus)
+        // the way that works: a last, small session that allows no further one, with what is on the disc
+        lw.nwa += 6900
+        val m = mmc.medium()!!
+        val start = b.startAdresse(m)
+        val alt = AlteSitzung.lesen({ l, n -> mmc.lesen(l, n) }, 0)!!
+        val letzte = IsoBild(AlteSitzung.zusammenfuehren(alt, Ordner("", zeit)), b.volumenName(0) ?: "X", startLba = start, datum = zeit)
+        b.brennen(m, Abbild(letzte.bloecke) { letzte.schreiben(it) }, start, abschliessen = true)
         assertEquals(2, lw.discStatus)
         assertFalse(lw.mehrsitzungOffen)
+        assertEquals("OFFEN", b.volumenName(start))
     }
 
     @Test

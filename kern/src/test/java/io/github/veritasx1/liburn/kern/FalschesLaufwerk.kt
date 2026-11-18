@@ -238,10 +238,11 @@ class FalschesLaufwerk : Rohr {
             else {
                 val f = cdb[2].toInt() and 0x07
                 if (f == 1) offeneSpur = null
-                if (f == 2) { ersteSpur = letzteSpur }
-                if (f == 2) letzteSitzung = 0
+                // like the VW-BN1: closing an empty session (nothing written since the last one) changes nothing
+                val leereSitzung = f == 2 && letzteSitzung == 0
+                if (f == 2 && !leereSitzung) { ersteSpur = letzteSpur }
                 geschlossen += f
-                if (f == 2) discStatus = if (mehrsitzungOffen) 1 else 2
+                if (f == 2 && !leereSitzung) { discStatus = if (mehrsitzungOffen) 1 else 2; letzteSitzung = 0 }
                 if (f == 6) discStatus = 2
             }
             0x53 -> reserviert = u32(cdb, 5)

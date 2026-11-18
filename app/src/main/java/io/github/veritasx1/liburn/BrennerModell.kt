@@ -408,7 +408,35 @@ class BrennerModell(private val context: Context) {
         datenBrennen(korb.wurzel(welche), tr("Brennkorb"), abschliessen = false, pruefen = true) { korb.gebrannt(welche) }
     }
 
-    /** Close an open disc (card 3134a49e: „später Abschließen“). */
+    /** Close an open disc (card 3134a49e: „später Abschließen“). Michelle 18.11.: on a CD-R whose last session is already
+     *  closed, CLOSE SESSION changes nothing – the drive takes it and the disc stays open. So a write-once disc gets a last,
+     *  small session that allows no further one, with everything on the disc taken over (cdrecord does the same); DVD+R
+     *  is finalised directly, and only a disc that then really says „complete“ counts as closed. */
+    fun scheibeAbschliessen() {
+        val b = brenner ?: return
+        val m = medium ?: return
+        if (m.profil in setOf(0x1B, 0x2B)) {
+            abbruch.set(false)
+            vorgang = Vorgang(tr("Scheibe abschließen"), Phase.ABSCHLIESSEN)
+            seite = Seite.VORGANG
+            faden.execute {
+                val e = runCatching { Brennvorgang(b.mmc, beobachter(), abbruch).abschliessen(m) }.exceptionOrNull()
+                haupt.post {
+                    if (e?.message == Brennvorgang.NICHT_ABGESCHLOSSEN) { vorgang = null; letzteSitzungSchreiben(b) }
+                    else vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = e == null,
+                        ergebnis = if (e == null) tr("Abgeschlossen – die Scheibe läuft jetzt in jedem Laufwerk.") else tr("Abschließen ging nicht: {grund}", "grund" to tr(e.message ?: "")))
+                    mediumPruefen()
+                }
+            }
+        } else letzteSitzungSchreiben(b)
+    }
+
+    private fun letzteSitzungSchreiben(b: Brenner) {
+        val name = runCatching { b.mmc.letzteSitzungStart()?.let { Brennvorgang(b.mmc).volumenName(it) } }.getOrNull() ?: tr("Daten")
+        datenBrennen(Ordner("", System.currentTimeMillis()), name, abschliessen = true, pruefen = true) {}
+        vorgang = vorgang?.copy(titel = tr("Scheibe abschließen"))
+    }
+
     fun scheibeAbschliessen() {
         val b = brenner ?: return
         val m = medium ?: return

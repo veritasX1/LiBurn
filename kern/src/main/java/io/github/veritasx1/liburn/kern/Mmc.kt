@@ -118,7 +118,9 @@ class Konfiguration(val aktuellesProfil: Int, val profile: List<Pair<Int, Boolea
 
 /** READ DISC INFORMATION (MMC-6 §6.22). */
 data class DiscInfo(val loeschbar: Boolean, val status: Int, val letzteSitzung: Int, val ersteSpurLetzteSitzung: Int,
-                    val letzteSpurLetzteSitzung: Int, val sitzungen: Int) {
+                    val letzteSpurLetzteSitzung: Int, val sitzungen: Int,
+                    /** bytes 20–23: the last possible lead-out start (the disc's size) as an LBA, 0 when not given */
+                    val leadOutMax: Long = 0) {
     val zustand get() = when (status) { 0 -> Zustand.LEER; 1 -> Zustand.ANGEFANGEN; 2 -> Zustand.ABGESCHLOSSEN; else -> Zustand.ANDERS }
 
     companion object {
@@ -131,6 +133,8 @@ data class DiscInfo(val loeschbar: Boolean, val status: Int, val letzteSitzung: 
                 ersteSpurLetzteSitzung = ((d[10].toInt() and 0xFF) shl 8) or (d[5].toInt() and 0xFF),
                 letzteSpurLetzteSitzung = ((d[11].toInt() and 0xFF) shl 8) or (d[6].toInt() and 0xFF),
                 sitzungen = ((d[9].toInt() and 0xFF) shl 8) or (d[4].toInt() and 0xFF),
+                leadOutMax = if (d.size >= 24 && (d[21].toInt() and 0xFF) in 1..99 && (d[21].toInt() and 0xFF) != 0xFF)
+                    ((d[21].toInt() and 0xFF) * 60L + (d[22].toInt() and 0xFF)) * 75 + (d[23].toInt() and 0xFF) - 150 else 0,
             )
         }
     }
@@ -232,8 +236,11 @@ class Mmc(private val t: Transport) {
         val di = discInfo() ?: return Medium(k.aktuellesProfil, Zustand.ANDERS, false, 0, 0)
         val spur = runCatching { spurInfo(di.letzteSpurLetzteSitzung) }.getOrNull()
         val frei = if (di.zustand == Zustand.ABGESCHLOSSEN) 0 else spur?.freieBloecke ?: 0
-        val belegt = when (di.zustand) {
-            Zustand.LEER -> 0L
+        // Michelle 18.11.: „Belegt“ jumped (1,5 → 24,3 MB) – READ CAPACITY counts only to a session's end. On a write-once
+        // disc with a known size: everything not free is used (honestly with the sessions' lead-in/out)
+        val belegt = when {
+            di.zustand == Zustand.LEER -> 0L
+            di.leadOutMax > 0 && k.aktuellesProfil !in setOf(0x1A, 0x13, 0x12) && di.zustand == Zustand.ANGEFANGEN -> (di.leadOutMax - frei).coerceAtLeast(0)
             else -> runCatching { kapazitaet() }.getOrDefault(0L)
         }
         // a TOC exists only once a session is closed (on an open first session READ TOC answers 5/24 – no error)

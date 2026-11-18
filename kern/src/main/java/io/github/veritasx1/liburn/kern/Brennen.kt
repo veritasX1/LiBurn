@@ -51,6 +51,8 @@ class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = ob
             0x11, 0x14, 0x15 -> { mmc.schreibParameter(0, offenLassen = false, dvd = true, festesPaket = true); mmc.schliessen(2) }
             0x1B, 0x2B -> mmc.schliessen(6)
         }
+        // Michelle 18.11.: a drive may take the command and change nothing – only „complete“ counts
+        if (mmc.discInfo()?.status != 2) throw IllegalStateException(NICHT_ABGESCHLOSSEN)
         beobachter.phase(Phase.FERTIG)
     }
 
@@ -159,6 +161,8 @@ class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = ob
             0x1B, 0x2B -> { mmc.schliessen(1, spur); mmc.schliessen(if (abschliessen) 6 else 2) }
             0x1A -> runCatching { mmc.schliessen(2) }                                              // stops background formatting
         }
+        if (abschliessen && profil in setOf(0x09, 0x0A, 0x11, 0x14, 0x15, 0x1B, 0x2B) && mmc.discInfo()?.status != 2)
+            throw IllegalStateException(NICHT_ABGESCHLOSSEN)
         if (deskriptoren != null) {
             // growisofs' way: the volume descriptors at 16 now point at the new tree – nothing of the old is lost
             mmc.schreiben(16, deskriptoren.toByteArray().copyOf(3 * 2048))
@@ -201,7 +205,14 @@ class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = ob
         throw letzter ?: UsbFehler("Lesefehler bei Block $lba")
     }
 
+    /** The volume name of the ISO 9660 session from [start] (for a last, closing session with the same name). */
+    fun volumenName(start: Long): String? = runCatching {
+        val d = mmc.lesen(start + 16, 1)
+        String(d, 40, 32, Charsets.US_ASCII).trim().ifEmpty { null }
+    }.getOrNull()
+
     companion object {
+        const val NICHT_ABGESCHLOSSEN = "Die Scheibe ist danach noch offen."
         /** 32 blocks (64 KiB) per WRITE(10) – a size every drive takes. */
         const val SCHREIB_BLOECKE = 32
         const val LESE_BLOECKE = 32
