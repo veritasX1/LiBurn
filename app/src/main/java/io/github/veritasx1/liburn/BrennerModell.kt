@@ -779,9 +779,16 @@ class BrennerModell(private val context: Context) {
     }
 
     private fun letzteSitzungSchreiben(b: Brenner) {
-        val name = runCatching { b.mmc.letzteSitzungStart()?.let { Brennvorgang(b.mmc).volumenName(it) } }.getOrNull() ?: tr("Daten")
-        datenBrennen(Ordner("", System.currentTimeMillis()), name, abschliessen = true, pruefen = true) {}
-        vorgang = vorgang?.copy(titel = tr("Scheibe abschließen"))
+        // Michelle 18.11. (tablet ANR): the drive is asked on the USB thread, never on the main thread
+        vorgang = Vorgang(tr("Scheibe abschließen"), Phase.VORBEREITEN)
+        seite = Seite.VORGANG
+        faden.execute {
+            val name = runCatching { b.mmc.letzteSitzungStart()?.let { Brennvorgang(b.mmc).volumenName(it) } }.getOrNull() ?: tr("Daten")
+            haupt.post {
+                datenBrennen(Ordner("", System.currentTimeMillis()), name, abschliessen = true, pruefen = true) {}
+                vorgang = vorgang?.copy(titel = tr("Scheibe abschließen"))
+            }
+        }
     }
 
     fun isoBrennen(uri: Uri) {

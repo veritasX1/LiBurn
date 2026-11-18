@@ -32,6 +32,8 @@ class FalschesLaufwerk : Rohr {
     var kaputt = setOf<Long>()
     /** READ(10) hands at most this many blocks, with a good status (like a drive with a small transfer limit) */
     var hoechstensBloecke = Int.MAX_VALUE
+    /** this many commands are answered with unit attention first */
+    var einheitAchtung = 0
     /** pop-up (2) like the slim VW-BN1, tray (1) */
     var ladeArt = 2
     /** ATIP: null = none (pressed CD), false = CD-R, true = CD-RW */
@@ -191,6 +193,8 @@ class FalschesLaufwerk : Rohr {
         val op = cdb[0].toInt() and 0xFF
         befehle += op
         status = 0
+        // after a reset: the next commands answer „power on / reset occurred“ (6/29) without being carried out
+        if (op != 0x03 && einheitAchtung > 0) { einheitAchtung--; antwort = ByteArray(0); fehler(6, 0x29, 0); return }
         antwort = ByteArray(0)
         when (op) {
             0x00 -> when {

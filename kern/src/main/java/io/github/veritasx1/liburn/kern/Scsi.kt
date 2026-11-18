@@ -104,13 +104,21 @@ class BulkOnly(private val rohr: Rohr, private val lun: Int = 0) : Transport {
 
     @Synchronized
     override fun befehl(cdb: ByteArray, richtung: Richtung, laenge: Int, daten: ByteArray?, zeitMs: Int): ByteArray {
-        val r = roh(cdb, richtung, genau(cdb, richtung, laenge, zeitMs), daten, zeitMs)
-        if (r.status == 1) {
+        var versuch = 0
+        while (true) {
+            val r = roh(cdb, richtung, genau(cdb, richtung, laenge, zeitMs), daten, zeitMs)
+            if (r.status != 1) return r.daten
             val s = senseHolen()
-            if (cdb[0].toInt() != 0x00) Protokoll.melden("SCSI %s → %s".format(cdb.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }, s ?: "ohne Sense"))
-            throw ScsiFehler(s, s?.klartext ?: "Das Laufwerk meldet einen Fehler (Befehl %02X).".format(cdb[0].toInt() and 0xFF))
+            // Michelle 18.11. (tablet): after a reset the drive first says „power on / reset occurred“ (6/29) or „medium
+            // may have changed“ (6/28) – unit attention: the command was not carried out and is simply sent again
+            if (s?.key == 6 && versuch++ < 4) { rohr.notiz("Unit Attention ${s} – Befehl wird wiederholt"); continue }
+            fehlerAus(cdb, s)
         }
-        return r.daten
+    }
+
+    private fun fehlerAus(cdb: ByteArray, s: Sense?): Nothing {
+        if (cdb[0].toInt() != 0x00) Protokoll.melden("SCSI %s → %s".format(cdb.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }, s ?: "ohne Sense"))
+        throw ScsiFehler(s, s?.klartext ?: "Das Laufwerk meldet einen Fehler (Befehl %02X).".format(cdb[0].toInt() and 0xFF))
     }
 
     /**

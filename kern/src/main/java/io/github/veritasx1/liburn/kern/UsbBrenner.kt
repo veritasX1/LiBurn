@@ -19,6 +19,7 @@ class AndroidRohr(
      *  every failed one go to the log – what the host really answered. */
     private var protokolliert = 0
     private fun log(was: String, r: Int, laenge: Int, ms: Long) {
+        if (r < 0 && protokolliert >= 60) letzte.forEach { android.util.Log.i("LiBurn", "USB (davor) $it") }
         if (protokolliert < 60 || r < 0) { protokolliert++; android.util.Log.i("LiBurn", "USB $was: $r von $laenge Bytes, ${ms} ms") }
     }
 
@@ -34,7 +35,12 @@ class AndroidRohr(
 
     private var perSetInterface = false
 
-    override fun notiz(text: String) { if (protokolliert < 60) android.util.Log.i("LiBurn", "USB $text") }
+    /** the last two commands – written out when a transfer fails (Michelle: the first 60 were used up at the start) */
+    private val letzte = ArrayDeque<String>()
+    override fun notiz(text: String) {
+        letzte.addLast(text); while (letzte.size > 2) letzte.removeFirst()
+        if (protokolliert < 60 || text.startsWith("Unit")) android.util.Log.i("LiBurn", "USB $text")
+    }
 
     override fun haltUnzuverlaessig() {
         if (!perSetInterface) android.util.Log.i("LiBurn", "USB: Halt lösen ab jetzt per SET_INTERFACE")

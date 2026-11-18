@@ -234,4 +234,13 @@ class Brennen2Test {
             assertEquals("Fall $fall", (n - fehlt) * 2048, gelesen.size().toLong())
         }
     }
+
+    @Test
+    fun `Unit Attention nach einem Reset wird wiederholt, nicht kein Medium`() {
+        val lw = FalschesLaufwerk()
+        val mmc = Mmc(BulkOnly(lw))
+        lw.einheitAchtung = 2
+        assertTrue(mmc.medium() != null)
+        assertEquals(0, lw.einheitAchtung)
+    }
 }
