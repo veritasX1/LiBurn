@@ -32,7 +32,19 @@ class AndroidRohr(
         return verbindung.bulkTransfer(eingang, puffer, versatz, laenge, zeitMs).also { log("IN", it, laenge, System.currentTimeMillis() - t) }
     }
 
+    private var perSetInterface = false
+
+    override fun notiz(text: String) { if (protokolliert < 60) android.util.Log.i("LiBurn", "USB $text") }
+
+    override fun haltUnzuverlaessig() {
+        if (!perSetInterface) android.util.Log.i("LiBurn", "USB: Halt lösen ab jetzt per SET_INTERFACE")
+        perSetInterface = true
+    }
+
     override fun haltLoesen(eingang: Boolean) {
+        // SET_INTERFACE clears the halt and sets the data toggles back on both sides; plain CLEAR_FEATURE leaves this
+        // host's toggle as it was (Michelle 18.11., MediaTek)
+        if (perSetInterface && verbindung.setInterface(schnittstelle)) { android.util.Log.i("LiBurn", "USB Halt per SET_INTERFACE"); return }
         val ep = if (eingang) this.eingang else ausgang
         // CLEAR_FEATURE(ENDPOINT_HALT): standard, to the endpoint
         val r = verbindung.controlTransfer(0x02, 0x01, 0, ep.address, null, 0, 1_000)

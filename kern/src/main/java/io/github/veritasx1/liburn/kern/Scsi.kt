@@ -23,6 +23,13 @@ interface Rohr {
 
     /** Bulk-Only Mass Storage Reset and both halts cleared („reset recovery“, BOT 5.3.4). */
     fun zuruecksetzen()
+
+    /** For the log: the command about to be sent. */
+    fun notiz(text: String) {}
+
+    /** The status got lost after a cleared halt (Michelle 18.11., MediaTek host): from now on halts are cleared in a way
+     *  that also sets the host's data toggle back. */
+    fun haltUnzuverlaessig() {}
 }
 
 enum class Richtung { KEINE, LESEN, SCHREIBEN }
@@ -157,11 +164,13 @@ class BulkOnly(private val rohr: Rohr, private val lun: Int = 0) : Transport {
         cbw.putInt(SIGNATUR_CBW).putInt(t).putInt(n)
         cbw.put(if (richtung == Richtung.LESEN) 0x80.toByte() else 0)
         cbw.put(lun.toByte()).put(cdb.size.toByte()).put(cdb)
+        rohr.notiz("CBW ${cdb.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }} · $n Bytes ${richtung.name.lowercase()}")
         if (rohr.senden(cbw.array(), 31, 5_000) != 31) {
             rohr.zuruecksetzen()
             throw UsbFehler("Befehl ließ sich nicht senden")
         }
         var gelesen = ByteArray(0)
+        var gestallt = false
         when (richtung) {
             Richtung.LESEN -> {
                 val puffer = ByteArray(n)
@@ -171,6 +180,7 @@ class BulkOnly(private val rohr: Rohr, private val lun: Int = 0) : Transport {
                     val r = rohr.empfangen(puffer, pos, bitte, zeitMs)
                     if (r < 0) {            // stalled: the drive has less to give – the status follows after the halt is cleared
                         rohr.haltLoesen(true)
+                        gestallt = true
                         break
                     }
                     // Michelle 18.11.: a drive that skips the data phase sends its status right away – a 13-byte packet
@@ -193,6 +203,7 @@ class BulkOnly(private val rohr: Rohr, private val lun: Int = 0) : Transport {
                     val r = rohr.senden(if (pos == 0 && stueck == n) d else d.copyOfRange(pos, pos + stueck), stueck, zeitMs)
                     if (r <= 0) {
                         rohr.haltLoesen(false)
+                        gestallt = true
                         break
                     }
                     pos += r
@@ -201,10 +212,19 @@ class BulkOnly(private val rohr: Rohr, private val lun: Int = 0) : Transport {
             Richtung.KEINE -> Unit
         }
         val csw = ByteArray(13)
-        var r = rohr.empfangen(csw, 0, 13, zeitMs)
+        var r = rohr.empfangen(csw, 0, 13, if (gestallt) minOf(zeitMs, 2_000) else zeitMs)
         if (r < 0) {                         // a stall instead of the status: clear it and try once more (BOT 6.7.2)
             rohr.haltLoesen(true)
-            r = rohr.empfangen(csw, 0, 13, zeitMs)
+            gestallt = true
+            r = rohr.empfangen(csw, 0, 13, 2_000)
+        }
+        if (r != 13 && gestallt) {
+            // Michelle 18.11. (tablet): after the stall the status never came – the host's toggle is off. Reset recovery
+            // (with SET_INTERFACE), and the stall without data was the drive's „check condition“: the caller asks for the
+            // sense (REQUEST SENSE), as BOT would have told with status 1.
+            rohr.haltUnzuverlaessig()
+            rohr.zuruecksetzen()
+            return Ergebnis(gelesen, 1)
         }
         if (r != 13) {
             // reset recovery – with SET_INTERFACE, which sets both sides' data toggles back (see [genau])
