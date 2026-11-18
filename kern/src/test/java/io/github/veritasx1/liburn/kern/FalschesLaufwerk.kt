@@ -231,6 +231,8 @@ class FalschesLaufwerk : Rohr {
                 ByteArray(8 + 30).also { it[1] = 36; it[8] = 0x2A; it[9] = 28; it[8 + 6] = (ladeArt shl 5).toByte() }
             else ByteArray(8 + 52).also { it[1] = (6 + 52).toByte(); it[8] = 0x85.toByte(); it[9] = 50 }
             0x35 -> if (keinImmed && (cdb[1].toInt() and 0x02) != 0) fehler(5, 0x24, 0)
+                // disc-at-once / session-at-once: the drive writes the lead-out and closes the disc by itself
+                else if (schreibart == 2 && letzteSitzung == 1) { discStatus = 2; letzteSitzung = 0; offeneSpur = null }
             0x55, 0xBB, 0x5D -> Unit
             0x5B -> if (keinImmed && (cdb[1].toInt() and 0x01) != 0) fehler(5, 0x24, 0)
             // like the VW-BN1: CLOSE TRACK only on the incomplete track
