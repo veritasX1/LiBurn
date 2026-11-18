@@ -1,0 +1,147 @@
+package io.github.veritasx1.liburn.kern
+
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Card 8338b35e (B2) points 3–4: burning a data image onto the inserted disc, the way each kind of disc wants it, then
+ * reading it back and comparing.
+ *
+ * - CD-R/RW: track-at-once (write page 05h, mode 1), CLOSE TRACK, CLOSE SESSION – closed or open for a next session.
+ * - DVD-R/-RW sequential: closed → disc-at-once with RESERVE TRACK (plays everywhere); open → incremental, fixed packets.
+ * - DVD+R: write from the next address, CLOSE TRACK, then close the session or finalise the disc.
+ * - DVD+RW / DVD-RW restricted overwrite: format once if blank, then write from block 0 (always the whole disc).
+ */
+enum class Phase { VORBEREITEN, FORMATIEREN, BRENNEN, ABSCHLIESSEN, PRUEFEN, FERTIG }
+
+interface Beobachter {
+    fun phase(p: Phase) {}
+    /** [fertig] of [gesamt] blocks of the current phase. */
+    fun fortschritt(fertig: Long, gesamt: Long) {}
+}
+
+class Abgebrochen : Exception("Abgebrochen")
+
+/** What gets written: [bloecke] blocks, handed out by [schreiben] in order; it returns the SHA-256 of all of it. */
+class Abbild(val bloecke: Long, val schreiben: ((ByteArray) -> Unit) -> ByteArray)
+
+class Brennvorgang(private val mmc: Mmc, private val beobachter: Beobachter = object : Beobachter {},
+                   private val abbruch: AtomicBoolean = AtomicBoolean(false)) {
+
+    /** Where the image must start (for [IsoBild]'s startLba): overwritable discs 0, else the next writable address. */
+    fun startAdresse(m: Medium): Long = when (m.profil) {
+        0x1A, 0x13, 0x12 -> 0
+        else -> mmc.naechsteAdresse() ?: 0
+    }
+
+    /** Burns [abbild] onto [m] from [start]; [abschliessen] closes the disc (else a further session stays possible).
+     *  Returns the image's SHA-256 (for [pruefen]). */
+    fun brennen(m: Medium, abbild: Abbild, start: Long, abschliessen: Boolean, tempoKBs: Int? = null): ByteArray {
+        beobachter.phase(Phase.VORBEREITEN)
+        if (m.zustand == Zustand.ABGESCHLOSSEN && m.profil !in setOf(0x1A, 0x13, 0x12))
+            throw IllegalStateException("Die Scheibe ist abgeschlossen")
+        if (m.freieBloecke in 1 until abbild.bloecke && m.profil !in setOf(0x1A, 0x13))
+            throw IllegalStateException("Zu groß für die Scheibe")
+        mmc.tempoSetzen(tempoKBs)
+        val profil = m.profil
+        val cd = m.istCd
+        when (profil) {
+            0x09, 0x0A -> mmc.schreibParameter(schreibart = 1, offenLassen = !abschliessen, dvd = false)
+            0x11, 0x14, 0x15 -> if (abschliessen) {
+                mmc.schreibParameter(schreibart = 2, offenLassen = false, dvd = true)
+                mmc.spurReservieren((abbild.bloecke + 15) / 16 * 16)      // with the filling to whole ECC blocks
+            } else mmc.schreibParameter(schreibart = 0, offenLassen = true, dvd = true, festesPaket = true)
+            0x1A -> if (m.zustand == Zustand.LEER) {
+                beobachter.phase(Phase.FORMATIEREN)
+                mmc.dvdPlusRwFormatieren()
+            }
+        }
+
+        beobachter.phase(Phase.BRENNEN)
+        val puffer = ByteArray(SCHREIB_BLOECKE * 2048)
+        var imPuffer = 0
+        var lba = start
+        var fertig = 0L
+        fun leeren() {
+            if (imPuffer == 0) return
+            if (abbruch.get()) throw Abgebrochen()
+            mmc.schreiben(lba, if (imPuffer == puffer.size) puffer else puffer.copyOf(imPuffer))
+            val n = imPuffer / 2048
+            lba += n; fertig += n; imPuffer = 0
+            beobachter.fortschritt(fertig, abbild.bloecke)
+        }
+        val sha = abbild.schreiben { stueck ->
+            var pos = 0
+            while (pos < stueck.size) {
+                val n = minOf(puffer.size - imPuffer, stueck.size - pos)
+                stueck.copyInto(puffer, imPuffer, pos, pos + n)
+                imPuffer += n; pos += n
+                if (imPuffer == puffer.size) leeren()
+            }
+        }
+        if (imPuffer % 2048 != 0) imPuffer += 2048 - imPuffer % 2048
+        // the end: a DVD in whole ECC blocks (16), a CD track at least 4 seconds – filled with zeros (not part of the check)
+        val ziel = when {
+            cd -> maxOf(fertig + imPuffer / 2048, CD_MINDESTSPUR)
+            else -> (fertig + imPuffer / 2048 + 15) / 16 * 16
+        }
+        while (fertig + imPuffer / 2048 < ziel) {
+            if (imPuffer == puffer.size) leeren()
+            puffer.fill(0, imPuffer, imPuffer + 2048); imPuffer += 2048
+        }
+        leeren()
+
+        beobachter.phase(Phase.ABSCHLIESSEN)
+        mmc.synchronisieren()
+        val spur = runCatching { mmc.discInfo()?.letzteSpurLetzteSitzung ?: 1 }.getOrDefault(1)
+        when (profil) {
+            0x09, 0x0A -> { mmc.schliessen(1, spur); mmc.schliessen(2) }
+            0x11, 0x14, 0x15 -> if (!abschliessen) { mmc.schliessen(1, spur); mmc.schliessen(2) }   // DAO closes by itself
+            0x1B, 0x2B -> { mmc.schliessen(1, spur); mmc.schliessen(if (abschliessen) 6 else 2) }
+            0x1A -> runCatching { mmc.schliessen(2) }                                              // stops background formatting
+        }
+        return sha
+    }
+
+    /** Reads the written blocks back and compares their SHA-256 with what was written (card point 4). */
+    fun pruefen(start: Long, bloecke: Long, erwartet: ByteArray): Boolean {
+        beobachter.phase(Phase.PRUEFEN)
+        val sha = MessageDigest.getInstance("SHA-256")
+        var lba = start
+        var fertig = 0L
+        while (fertig < bloecke) {
+            if (abbruch.get()) throw Abgebrochen()
+            val n = minOf(LESE_BLOECKE.toLong(), bloecke - fertig).toInt()
+            val d = lesenMitWiederholung(lba, n)
+            sha.update(d)
+            lba += n; fertig += n
+            beobachter.fortschritt(fertig, bloecke)
+        }
+        beobachter.phase(Phase.FERTIG)
+        return sha.digest().contentEquals(erwartet)
+    }
+
+    private fun lesenMitWiederholung(lba: Long, n: Int): ByteArray {
+        var letzter: Exception? = null
+        repeat(4) { versuch ->
+            try {
+                val d = mmc.lesen(lba, n)
+                if (d.size == n * 2048) return d
+                letzter = UsbFehler("Zu wenig gelesen bei Block $lba")
+            } catch (e: ScsiFehler) {
+                letzter = e
+                // after closing some drives first report „medium changed“ or are still busy
+                if (e.sense?.mediumGewechselt == true || e.sense?.beschaeftigt == true || e.sense?.zuruecksetzung == true) Thread.sleep(500L * (versuch + 1))
+            }
+        }
+        throw letzter ?: UsbFehler("Lesefehler bei Block $lba")
+    }
+
+    companion object {
+        /** 32 blocks (64 KiB) per WRITE(10) – a size every drive takes. */
+        const val SCHREIB_BLOECKE = 32
+        const val LESE_BLOECKE = 32
+        /** A CD track is at least 4 seconds long (300 blocks). */
+        const val CD_MINDESTSPUR = 300L
+    }
+}

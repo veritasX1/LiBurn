@@ -238,4 +238,138 @@ class Mmc(private val t: Transport) {
         val s = bereit() ?: return null
         return if (s.beschaeftigt) s.fortschritt ?: -1f else null
     }
+
+    // ---------- B2: writing ----------
+
+    /** The next writable address of the incomplete track (blank disc: 0; appendable: the new session's start). */
+    fun naechsteAdresse(): Long? {
+        val di = discInfo() ?: return null
+        return spurInfo(di.letzteSpurLetzteSitzung)?.naechsteAdresse
+    }
+
+    /** MODE SENSE(10) of a page: the whole answer with its 8-byte header. */
+    fun modusLesen(seite: Int): ByteArray {
+        val d = t.befehl(byteArrayOf(0x5A, 0, seite.toByte(), 0, 0, 0, 0, 0x01, 0, 0), Richtung.LESEN, 256)
+        val n = minOf(d.size, u16(d, 0) + 2)
+        return d.copyOf(n)
+    }
+
+    fun modusSetzen(daten: ByteArray) {
+        val d = daten.copyOf()
+        d[0] = 0; d[1] = 0                                     // mode data length is reserved for MODE SELECT
+        t.befehl(byteArrayOf(0x55, 0x10, 0, 0, 0, 0, 0, (d.size shr 8).toByte(), d.size.toByte(), 0), Richtung.SCHREIBEN, daten = d)
+    }
+
+    /** Write Parameters page (05h, MMC-6 §7.5.4): write type 0 incremental, 1 TAO, 2 DAO/SAO; multi-session open or closed;
+     *  track mode 4 (CD data) / 5 (DVD); data block type 8 = Mode 1, 2048 bytes; BUFE on. [festesPaket]: DVD-R incremental
+     *  with fixed packets of 16 blocks (one ECC block). */
+    fun schreibParameter(schreibart: Int, offenLassen: Boolean, dvd: Boolean, festesPaket: Boolean = false, test: Boolean = false) {
+        val d = modusLesen(0x05)
+        val kopf = 8 + u16(d, 6)                               // block descriptor length
+        val s = kopf
+        d[s] = (d[s].toInt() and 0x3F).toByte()                 // PS bit off for MODE SELECT
+        d[s + 2] = (0x40 or (if (test) 0x10 else 0) or schreibart).toByte()   // BUFE, test write, write type
+        d[s + 3] = ((if (offenLassen) 0xC0 else 0) or (if (festesPaket) 0x20 else 0) or (if (dvd) 5 else 4)).toByte()
+        d[s + 4] = 8
+        d[s + 8] = 0
+        if (festesPaket) { d[s + 10] = 0; d[s + 11] = 0; d[s + 12] = 0; d[s + 13] = 16 }
+        modusSetzen(d)
+    }
+
+    /** WRITE(10). While the drive's buffer is full it answers „long write in progress“ – then the same again shortly. */
+    fun schreiben(lba: Long, daten: ByteArray) {
+        val n = daten.size / 2048
+        val cdb = byteArrayOf(0x2A, 0, (lba shr 24).toByte(), (lba shr 16).toByte(), (lba shr 8).toByte(), lba.toByte(), 0,
+            (n shr 8).toByte(), n.toByte(), 0)
+        var versuche = 0
+        while (true) {
+            try {
+                t.befehl(cdb, Richtung.SCHREIBEN, daten = daten, zeitMs = 60_000)
+                return
+            } catch (e: ScsiFehler) {
+                if (e.sense?.beschaeftigt == true && versuche++ < 2000) { Thread.sleep(20); continue }
+                throw e
+            }
+        }
+    }
+
+    fun lesen(lba: Long, n: Int): ByteArray =
+        t.befehl(byteArrayOf(0x28, 0, (lba shr 24).toByte(), (lba shr 16).toByte(), (lba shr 8).toByte(), lba.toByte(), 0,
+            (n shr 8).toByte(), n.toByte(), 0), Richtung.LESEN, n * 2048, zeitMs = 30_000)
+
+    /** Waits until the drive is ready again after an Immed command; [fortschritt] gets 0…1 or -1. */
+    fun warten(fortschritt: (Float) -> Unit = {}, maxMs: Long = 30 * 60_000L) {
+        val bis = System.currentTimeMillis() + maxMs
+        while (System.currentTimeMillis() < bis) {
+            val s = bereit() ?: return
+            if (!s.beschaeftigt && !s.mediumGewechselt && !s.zuruecksetzung) throw ScsiFehler(s, "Laufwerk meldet $s")
+            fortschritt(s.fortschritt ?: -1f)
+            Thread.sleep(500)
+        }
+        throw UsbFehler("Das Laufwerk wird nicht fertig")
+    }
+
+    fun synchronisieren() {
+        try {
+            t.befehl(byteArrayOf(0x35, 0x02, 0, 0, 0, 0, 0, 0, 0, 0), zeitMs = 600_000)   // Immed
+        } catch (e: ScsiFehler) {
+            if (e.sense?.beschaeftigt != true) throw e
+        }
+        warten()
+    }
+
+    /** CLOSE TRACK/SESSION: [funktion] 1 track, 2 session (CD: finalises when the write page says no next session),
+     *  6 finalise a DVD+R. */
+    fun schliessen(funktion: Int, spur: Int = 0) {
+        try {
+            t.befehl(byteArrayOf(0x5B, 0x01, funktion.toByte(), 0, (spur shr 8).toByte(), spur.toByte(), 0, 0, 0, 0), zeitMs = 600_000)
+        } catch (e: ScsiFehler) {
+            if (e.sense?.beschaeftigt != true) throw e
+        }
+        warten()
+    }
+
+    /** RESERVE TRACK for disc-at-once on DVD-R: the track's exact size. */
+    fun spurReservieren(bloecke: Long) {
+        t.befehl(byteArrayOf(0x53, 0, 0, 0, 0, (bloecke shr 24).toByte(), (bloecke shr 16).toByte(), (bloecke shr 8).toByte(), bloecke.toByte(), 0),
+            zeitMs = 60_000)
+    }
+
+    /** DVD+RW the first time: FORMAT UNIT, format type 26h with the full size from READ FORMAT CAPACITIES; in the background
+     *  (the drive carries on while writing, MMC-6 §6.5). */
+    fun dvdPlusRwFormatieren() {
+        val k = t.befehl(byteArrayOf(0x23, 0, 0, 0, 0, 0, 0, 0x02, 0x00, 0), Richtung.LESEN, 512)
+        var bloecke = 0L
+        var i = 12
+        while (i + 8 <= k.size && i < 4 + (k[3].toInt() and 0xFF)) {
+            if ((k[i + 4].toInt() and 0xFF) shr 2 == 0x26) { bloecke = u32(k, i); break }
+            i += 8
+        }
+        if (bloecke == 0L && k.size >= 12) bloecke = u32(k, 4)
+        val p = ByteArray(12)
+        p[1] = 0x02                                          // Immed
+        p[3] = 8
+        p[4] = (bloecke shr 24).toByte(); p[5] = (bloecke shr 16).toByte(); p[6] = (bloecke shr 8).toByte(); p[7] = bloecke.toByte()
+        p[8] = (0x26 shl 2).toByte()
+        t.befehl(byteArrayOf(0x04, 0x11, 0, 0, 0, 0), Richtung.SCHREIBEN, daten = p, zeitMs = 60_000)
+        warten()
+    }
+
+    /** Write speeds the drive offers for the disc (GET PERFORMANCE type 03h), kB/s, fastest first. */
+    fun schreibTempi(): List<Int> = runCatching {
+        val d = t.befehl(byteArrayOf(0xAC.toByte(), 0, 0, 0, 0, 0, 0, 0, 0, 16, 0x03, 0), Richtung.LESEN, 8 + 16 * 16)
+        (8 until d.size - 15 step 16).map { u32(d, it + 12).toInt() }.filter { it > 0 }.distinct().sortedDescending()
+    }.getOrDefault(emptyList())
+
+    /** SET CD SPEED (also understood by DVD drives); [kBs] null = as fast as possible. */
+    fun tempoSetzen(kBs: Int?) {
+        val w = kBs ?: 0xFFFF
+        runCatching { t.befehl(byteArrayOf(0xBB.toByte(), 0, 0xFF.toByte(), 0xFF.toByte(), (w shr 8).toByte(), w.toByte(), 0, 0, 0, 0, 0, 0)) }
+    }
+
+    /** READ TOC format 1: the start of the last complete session's first track (its volume descriptors are 16 later). */
+    fun letzteSitzungStart(): Long? = runCatching {
+        val d = t.befehl(byteArrayOf(0x43, 0, 0x01, 0, 0, 0, 0, 0, 12, 0), Richtung.LESEN, 12)
+        if (d.size >= 12) u32(d, 8) else null
+    }.getOrNull()
 }

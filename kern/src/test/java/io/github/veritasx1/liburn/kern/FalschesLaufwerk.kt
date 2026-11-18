@@ -17,6 +17,22 @@ class FalschesLaufwerk : Rohr {
     /** Erasing: steps of progress still to report (each TEST UNIT READY one step). */
     var loeschSchritte = 0
     var stallBeiDaten = false
+    /** B2: the disc's blocks, the next writable address, what was set and closed. */
+    val scheibe = HashMap<Long, ByteArray>()
+    var nwa = 0L
+    var sitzungStart = 0L
+    var schreibart = -1
+    var mehrsitzungOffen = false
+    val geschlossen = mutableListOf<Int>()
+    var reserviert = 0L
+    var formatiert = false
+    /** every [vollJede]-th WRITE first answers „long write in progress“ (the drive's buffer is full) */
+    var vollJede = 0
+    private var schreibZaehler = 0
+    private var ausLba = 0L
+    private var ausCdb = 0
+    private val ausPuffer = java.io.ByteArrayOutputStream()
+    private var ausRest = 0
 
     val befehle = mutableListOf<Int>()
     var zurueckgesetzt = 0
@@ -29,7 +45,12 @@ class FalschesLaufwerk : Rohr {
     private var stallOffen = false
 
     override fun senden(daten: ByteArray, laenge: Int, zeitMs: Int): Int {
-        if (phase == 2) { phase = 3; return laenge }
+        if (phase == 2) {
+            ausPuffer.write(daten, 0, laenge)
+            ausRest -= laenge
+            if (ausRest <= 0) { annehmen(); phase = 3 }
+            return laenge
+        }
         val b = ByteBuffer.wrap(daten, 0, 31).order(ByteOrder.LITTLE_ENDIAN)
         check(b.getInt(0) == BulkOnly.SIGNATUR_CBW) { "keine CBW" }
         tag = b.getInt(4)
@@ -37,6 +58,7 @@ class FalschesLaufwerk : Rohr {
         val ein = (daten[12].toInt() and 0x80) != 0
         val cdb = daten.copyOfRange(15, 15 + daten[14])
         ausfuehren(cdb)
+        if (!ein && n > 0) { ausCdb = cdb[0].toInt() and 0xFF; ausPuffer.reset(); ausRest = n; ausLba = u32(cdb, 2) }
         antwort = if (ein) antwort.copyOf(minOf(antwort.size, n)) else ByteArray(0)
         phase = if (ein && n > 0) 1 else if (!ein && n > 0) 2 else 3
         if (phase == 1 && stallBeiDaten) { stallOffen = true }
@@ -67,6 +89,27 @@ class FalschesLaufwerk : Rohr {
     }
 
     override fun zuruecksetzen() { zurueckgesetzt++; phase = 0 }
+
+    /** The data of a data-out command has arrived. */
+    private fun annehmen() {
+        val d = ausPuffer.toByteArray()
+        when (ausCdb) {
+            0x2A -> if (status == 0) {
+                for (i in 0 until d.size / 2048) scheibe[ausLba + i] = d.copyOfRange(i * 2048, i * 2048 + 2048)
+                nwa = maxOf(nwa, ausLba + d.size / 2048)
+                if (discStatus == 0) discStatus = 1
+            }
+            0x55 -> {
+                val s = 8 + (((d[6].toInt() and 0xFF) shl 8) or (d[7].toInt() and 0xFF))
+                schreibart = d[s + 2].toInt() and 0x0F
+                mehrsitzungOffen = (d[s + 3].toInt() and 0xC0) == 0xC0
+            }
+            0x04 -> formatiert = true
+        }
+    }
+
+    private fun u32(b: ByteArray, i: Int) = ((b[i].toLong() and 0xFF) shl 24) or ((b[i + 1].toLong() and 0xFF) shl 16) or
+        ((b[i + 2].toLong() and 0xFF) shl 8) or (b[i + 3].toLong() and 0xFF)
 
     private fun fehler(key: Int, asc: Int, ascq: Int, fort: Int? = null) {
         status = 1
@@ -104,8 +147,34 @@ class FalschesLaufwerk : Rohr {
                 it[2] = 1
                 it[6] = if (discStatus == 0) 0x40 else 0
                 it[7] = 1
-                ByteBuffer.wrap(it).putInt(16, frei.toInt()).putInt(24, frei.toInt())
+                ByteBuffer.wrap(it).putInt(12, nwa.toInt()).putInt(16, frei.toInt()).putInt(24, frei.toInt())
             }
+            0x2A -> if (vollJede > 0 && ++schreibZaehler % vollJede == 0) fehler(2, 0x04, 0x08)
+            0x28 -> {
+                val lba = u32(cdb, 2)
+                val n = ((cdb[7].toInt() and 0xFF) shl 8) or (cdb[8].toInt() and 0xFF)
+                val out = java.io.ByteArrayOutputStream()
+                for (i in 0 until n) out.write(scheibe[lba + i] ?: ByteArray(2048))
+                antwort = out.toByteArray()
+            }
+            0x5A -> antwort = ByteArray(8 + 52).also { it[1] = (6 + 52).toByte(); it[8] = 0x85.toByte(); it[9] = 50 }
+            0x55, 0x35, 0xBB -> Unit
+            0x5B -> {
+                val f = cdb[2].toInt() and 0x07
+                geschlossen += f
+                if (f == 2) discStatus = if (mehrsitzungOffen) 1 else 2
+                if (f == 6) discStatus = 2
+            }
+            0x53 -> reserviert = u32(cdb, 5)
+            0x04 -> Unit
+            0x23 -> antwort = ByteArray(12 + 8).also {
+                it[3] = 16
+                ByteBuffer.wrap(it).putInt(4, 2_295_104).putInt(12, 2_295_104); it[16] = (0x26 shl 2).toByte()
+            }
+            0xAC -> antwort = ByteArray(8 + 32).also {
+                ByteBuffer.wrap(it).putInt(8 + 12, 22_160).putInt(8 + 16 + 12, 11_080)
+            }
+            0x43 -> antwort = ByteArray(12).also { ByteBuffer.wrap(it).putInt(8, sitzungStart.toInt()) }
             0x25 -> antwort = ByteBuffer.allocate(8).putInt((kapazitaet - 1).toInt()).putInt(2048).array()
             0x1E, 0x1B -> Unit
             0xA1 -> if (!loeschbar) fehler(5, 0x30, 0x05) else loeschSchritte = 3
