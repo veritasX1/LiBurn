@@ -128,7 +128,7 @@ object VideoDvd {
         val sar = if (breitbild) "64/45" else "16/15"
         return if (i.pal50i)
             "scale=iw*sar:ih:interl=1,setsar=1,scale=$w:576:force_original_aspect_ratio=decrease:interl=1,pad=$w:576:(ow-iw)/2:(oh-ih)/2:black," +
-                "scale=720:576:interl=1,setsar=$sar,setfield=${i.halbbilder}"
+                "scale=720:576:interl=1,setsar=$sar,setfield=${if (i.halbbilder == "tt") "tff" else "bff"}"
         else
             (if (i.halbbilder != null) "bwdif=mode=send_frame," else "") +
                 "scale=iw*sar:ih,setsar=1,scale=$w:576:force_original_aspect_ratio=decrease,pad=$w:576:(ow-iw)/2:(oh-ih)/2:black," +
