@@ -25,6 +25,9 @@ class UdfLeser(private val lesen: (Long, Int) -> ByteArray, private val letzterS
     }
 
     val wurzel: Eintrag
+    /** The disc's name (logical volume identifier). */
+    var name: String = ""
+        private set
 
     init {
         val anker = lesen(256, 1)
@@ -41,6 +44,7 @@ class UdfLeser(private val lesen: (Long, Int) -> ByteArray, private val letzterS
         }
         val l = lvd ?: throw java.io.IOException("Kein UDF (logisches Volume fehlt)")
         blockGroesse = u32(l, 212).toInt()
+        name = runCatching { val n = l[84 + 127].toInt() and 0xFF; if (n > 1) dName(l, 84, n) else "" }.getOrDefault("").trim()
         fsd = u32(l, 252) to u16(l, 256)
         val anzahl = u32(l, 268).toInt()
         var p = 440

@@ -21,6 +21,7 @@ import io.github.veritasx1.liburn.kern.Brennvorgang
 import io.github.veritasx1.liburn.kern.IsoBild
 import io.github.veritasx1.liburn.kern.Ordner
 import java.io.File
+import androidx.compose.ui.graphics.asImageBitmap
 import io.github.veritasx1.liburn.kern.AudioBrennvorgang
 import io.github.veritasx1.liburn.kern.AudioSpur
 import io.github.veritasx1.liburn.kern.CdText
@@ -48,7 +49,7 @@ sealed interface Lage {
 
 data class Arbeit(val titel: String, val fortschritt: Float, val seit: Long = SystemClock.elapsedRealtime())
 
-enum class Seite { START, DATEN, VORGANG, TEILEN, KORB, AUDIO, VIDEO }
+enum class Seite { START, DATEN, VORGANG, TEILEN, KORB, AUDIO, VIDEO, DVD_HOLEN }
 
 /** A burn (or saving an ISO file) under way: its phase, how far, since when – and in the end the result. */
 data class Vorgang(
@@ -66,6 +67,8 @@ data class Vorgang(
     val brennt: Boolean = true,
     /** the disc stays open: the closing step is „Sitzung schließen“, not „Abschließen“ */
     val offen: Boolean = false,
+    /** card B7: the videos fetched from a DVD – offered as a new video DVD afterwards */
+    val geholt: List<Uri> = emptyList(),
 )
 
 /** Burn options (B2 point 3): speed (null = fastest), close the disc, check afterwards. */
@@ -490,6 +493,94 @@ class BrennerModell(private val context: Context) {
 
     /** The next DVD of a long project. */
     fun naechsteDvd() { weitereDvds.firstOrNull()?.let { videoBrennen(it) } }
+
+    // ---------- B7: own camcorder DVDs onto the phone ----------
+
+    var dvdTitel by mutableStateOf<List<io.github.veritasx1.liburn.kern.DvdTitel>?>(null)
+        private set
+    var dvdName by mutableStateOf("")
+        private set
+    var dvdHinweis by mutableStateOf<String?>(null)
+        private set
+    var dvdLiest by mutableStateOf(false)
+        private set
+    val vorschauen = androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.graphics.ImageBitmap>()
+    val dvdWahl = androidx.compose.runtime.mutableStateListOf<Int>()
+    var rippFormat by mutableStateOf(RippFormat.VERLUSTFREI)
+
+    /** Reads what is on the inserted DVD (titles, chapters, length) – a protected disc is not read at all. */
+    fun dvdLesen() {
+        val b = brenner ?: run { dvdHinweis = tr("Kein Brenner angeschlossen"); return }
+        dvdLiest = true; dvdHinweis = null; dvdTitel = null; vorschauen.clear(); dvdWahl.clear()
+        faden.execute {
+            val e = runCatching {
+                if (b.mmc.bereit()?.keinMedium == true) throw IllegalStateException(tr("Keine CD oder DVD eingelegt"))
+                if ((b.mmc.kopierschutz() ?: 0) != 0) throw IllegalStateException(tr("Diese DVD ist kopiergeschützt. LiBurn liest nur eigene Aufnahmen ohne Kopierschutz."))
+                val ende = runCatching { b.mmc.kapazitaet() - 1 }.getOrNull()
+                val udf = io.github.veritasx1.liburn.kern.UdfLeser({ s, n -> b.mmc.lesen(s, n) }, ende)
+                udf.name to io.github.veritasx1.liburn.kern.DvdLeser(udf).titel()
+            }
+            haupt.post {
+                dvdLiest = false
+                e.onSuccess { (name, titel) ->
+                    dvdName = name; dvdTitel = titel
+                    dvdWahl.addAll(titel.map { it.nummer })
+                    if (titel.isEmpty()) dvdHinweis = tr("Auf dieser Scheibe ist kein Video (DVD-Video oder DVD-VR).")
+                    // the stills one after the other, while the list is already there
+                    faden.execute {
+                        for (t in titel) DvdRippen.vorschau(context, b.mmc, t)?.let { bild -> haupt.post { vorschauen[t.nummer] = bild.asImageBitmap() } }
+                    }
+                }.onFailure { dvdHinweis = it.message ?: tr("Die DVD ließ sich nicht lesen."); android.util.Log.w("LiBurn", "DVD lesen", it) }
+            }
+        }
+    }
+
+    fun dvdHolen() {
+        val b = brenner ?: return
+        val titel = dvdTitel?.filter { it.nummer in dvdWahl } ?: return
+        if (titel.isEmpty()) return
+        val format = rippFormat
+        val name = dvdName.ifBlank { heute() }
+        abbruch.set(false)
+        vorgang = Vorgang(tr("„{name}“ aufs Handy holen", "name" to name), Phase.BRENNEN, brennt = false)
+        seite = Seite.VORGANG
+        BrennDienst.starten(context, vorgang!!.titel)
+        faden.execute {
+            val geholt = mutableListOf<Uri>()
+            val fehlstellen = mutableListOf<String>()
+            val e = runCatching {
+                titel.forEachIndexed { i, t ->
+                    haupt.post { vorgang = vorgang?.copy(hinweis = tr("Titel {n} von {gesamt}", "n" to (i + 1), "gesamt" to titel.size), fertig = 0, gesamt = 1000) }
+                    val r = DvdRippen.rippen(context, b.mmc, t, name, format, abbruch) { a ->
+                        haupt.post { vorgang = vorgang?.copy(fertig = (a * 1000).toLong()) }
+                        BrennDienst.melden(context, vorgang?.titel ?: "", ((i + a) / titel.size).toDouble())
+                    }
+                    geholt += r.uri
+                    if (r.fehlstellen.isNotEmpty()) fehlstellen += tr("Titel {n}: {stellen}", "n" to t.nummer,
+                        "stellen" to r.fehlstellen.take(5).joinToString { "%d:%02d".format((it / 60).toInt(), (it % 60).toInt()) } + if (r.fehlstellen.size > 5) " …" else "")
+                }
+            }.exceptionOrNull()
+            haupt.post {
+                BrennDienst.beenden(context)
+                vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = e == null && geholt.isNotEmpty(), hinweis = null, geholt = geholt,
+                    ergebnis = when {
+                        e is Abgebrochen -> tr("Abgebrochen.") + (if (geholt.isNotEmpty()) " " + tr("{n} Titel sind schon auf dem Handy.", "n" to geholt.size) else "")
+                        e != null -> tr("Holen ging nicht: {grund}", "grund" to tr(e.message ?: e.toString()))
+                        fehlstellen.isEmpty() -> tr("{n} Titel in Filme/LiBurn/{name}.", "n" to geholt.size, "name" to name)
+                        else -> tr("{n} Titel in Filme/LiBurn/{name}. Nicht lesbare Stellen wurden übersprungen – {stellen}", "n" to geholt.size,
+                            "name" to name, "stellen" to fehlstellen.joinToString("; "))
+                    })
+            }
+        }
+    }
+
+    /** B7 point 5: the fetched videos as a new video DVD. */
+    fun alsVideoDvd(uris: List<Uri>) {
+        vorgang = null
+        video.clips.clear(); video.titel = ""
+        videosHinzufuegen(uris)
+        seite = Seite.VIDEO
+    }
 
     // ---------- B6: share → LiBurn, the basket ----------
 

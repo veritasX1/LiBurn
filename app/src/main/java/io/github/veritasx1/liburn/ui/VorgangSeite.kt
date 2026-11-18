@@ -73,6 +73,8 @@ fun VorgangSeite(m: BrennerModell) {
         } else {
             Abschnitt(v.titel, fuss = v.ergebnis) {
                 if (v.brennt) Zeile(tr("Auswerfen"), farbe = p.blue) { m.auswerfen() }
+                // card B7 point 5: what came from a DVD, as a new video DVD
+                if (v.geholt.isNotEmpty()) Zeile(tr("Als Video-DVD zusammenstellen"), farbe = p.blue) { m.alsVideoDvd(v.geholt) }
                 Zeile(tr("Fertig"), farbe = p.blue, trenner = false) { m.vorgangFertig() }
             }
         }

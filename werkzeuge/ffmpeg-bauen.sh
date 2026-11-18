@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Card 98cd85a0 (B4): FFmpeg for the video DVD – only what LiBurn needs: decoding camcorder files (H.264/HEVC/MPEG-2/
 # MPEG-4/DV, AAC/AC-3/MP2/PCM), encoding DVD video (MPEG-2, AC-3), the DVD muxer (VOB with NAV packs). LGPL only (no
-# --enable-gpl). Built as the ffmpeg program and put into the app as jniLibs/arm64-v8a/libffmpeg.so – Android unpacks it
+# --enable-gpl). Card B7 (own camcorder DVDs): MKV/MP4 out, AAC, and H.264 through the phone's own encoder (MediaCodec
+# via the NDK – no Java needed). Built as the ffmpeg program and put into the app as jniLibs/arm64-v8a/libffmpeg.so – Android unpacks it
 # as a file the app may start (like LiDio's native programs).
 #
 #   werkzeuge/ffmpeg-bauen.sh [~/LiBurn-nativ/quellen/ffmpeg-7.1.1]
@@ -22,14 +23,15 @@ cd "$BAU"
   --disable-doc --disable-debug --disable-network --disable-autodetect --disable-everything \
   --disable-ffplay --disable-ffprobe --enable-ffmpeg --enable-zlib \
   --enable-avfilter --enable-swscale --enable-swresample \
-  --enable-encoder=mpeg2video,ac3,ac3_fixed,mp2,pcm_s16le,mjpeg,png \
+  --enable-jni --enable-mediacodec \
+  --enable-encoder=mpeg2video,ac3,ac3_fixed,mp2,pcm_s16le,mjpeg,png,aac,h264_mediacodec \
   --enable-decoder=h264,hevc,mpeg2video,mpeg1video,mpeg4,mjpeg,dvvideo,aac,ac3,eac3,mp2,mp3,pcm_s16le,pcm_s16be,pcm_s24le,pcm_dvd,opus,vorbis,flac,png \
   --enable-parser=h264,hevc,mpegvideo,mpeg4video,aac,ac3,mpegaudio,opus,vorbis,flac,dvd_nav,mjpeg,png \
-  --enable-demuxer=mov,mpegts,mpegps,avi,matroska,dv,mjpeg,image2,wav,flac,ogg,mp3,aac,mpegvideo,ac3 \
-  --enable-muxer=mpeg2dvd,mpeg2vob,mpeg2video,ac3,null,image2,wav \
+  --enable-demuxer=mov,mpegts,mpegps,avi,matroska,dv,mjpeg,image2,wav,flac,ogg,mp3,aac,mpegvideo,ac3,ffmetadata \
+  --enable-muxer=mpeg2dvd,mpeg2vob,mpeg2video,ac3,null,image2,wav,matroska,mp4 \
   --enable-protocol=file,pipe,fd \
   --enable-filter=scale,yadif,bwdif,fps,setsar,setdar,pad,crop,aresample,format,aformat,setfield,fieldorder,null,anull,volume,apad,atrim,trim,tpad,concat,transpose,hflip,vflip,color,anullsrc,nullsrc,drawbox,overlay,select,thumbnail,scale2ref,loudnorm \
-  --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc \
+  --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,extract_extradata,h264_metadata \
   --extra-cflags="-O2" > configure.log
 nice -n 19 make -j2 > make.log 2>&1
 "$TC/bin/llvm-strip" -o "$ZIEL/libffmpeg.so" ffmpeg
