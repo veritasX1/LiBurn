@@ -371,10 +371,13 @@ class BrennerModell(private val context: Context) {
                 val r = android.media.MediaMetadataRetriever()
                 try { r.setDataSource(context, u); r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DATE) } finally { r.release() }
             }.getOrNull()?.let { s -> runCatching { java.text.SimpleDateFormat("yyyyMMdd'T'HHmmss", java.util.Locale.ROOT).parse(s.take(15))?.time }.getOrNull() }
-            val clip = Clip(u, w?.name ?: u.lastPathSegment ?: "Video", datum ?: (w?.eintrag?.geaendert ?: System.currentTimeMillis()))
+                // Michelle 18.11.: MP4's „0“ is 1 January 1904 – only a plausible recording date counts, else the file's
+                ?.takeIf { it > 631_152_000_000L }                                   // after 1990
+            val clip = Clip(u, w?.name ?: u.lastPathSegment ?: "Video", datum ?: (w?.eintrag?.geaendert?.takeIf { it > 631_152_000_000L } ?: System.currentTimeMillis()))
             val info = runCatching { VideoDvd.pruefen(context, u) }
+            info.onFailure { android.util.Log.w("LiBurn", "Analyse fehlgeschlagen: $u", it) }
             haupt.post {
-                info.onSuccess { clip.info = it }.onFailure { clip.fehler = it.message }
+                info.onSuccess { clip.info = it }.onFailure { clip.fehler = it.message ?: it.javaClass.simpleName }
                 video.clips += clip
                 if (video.titel.isEmpty()) video.titel = java.text.SimpleDateFormat("d. MMMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(clip.datum))
                 video.liest--

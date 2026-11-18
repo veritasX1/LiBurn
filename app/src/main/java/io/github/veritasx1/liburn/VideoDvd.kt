@@ -97,12 +97,17 @@ object VideoDvd {
 
     /** `ffmpeg -i` without output: FFmpeg prints what it found (and ends with an error that there is no output). */
     fun pruefen(c: Context, uri: Uri): ClipInfo {
+        // Michelle 18.11.: nothing in the log, no result – every step is said now
+        val prog = programm(c, "ffmpeg")
+        android.util.Log.i("LiBurn", "Analyse $uri mit ${prog.path} (da: ${prog.exists()}, ausführbar: ${prog.canExecute()})")
         val (ein, fd) = eingabe(c, uri)
         fd.use {
-            val pr = ProcessBuilder(programm(c, "ffmpeg").path, "-hide_banner", "-i", "fd:").redirectInput(ein).redirectErrorStream(true).start()
+            android.util.Log.i("LiBurn", "Eingabe ${ein.path} → ${runCatching { ein.canonicalPath }.getOrNull()}")
+            val pr = ProcessBuilder(prog.path, "-hide_banner", "-i", "fd:").redirectInput(ein).redirectErrorStream(true).start()
             val text = pr.inputStream.bufferedReader().readText()
-            pr.waitFor()
-            return runCatching { lesen(text) }.onFailure { android.util.Log.w("LiBurn", "ffmpeg -i: $text") }.getOrThrow()
+            val code = pr.waitFor()
+            android.util.Log.i("LiBurn", "ffmpeg -i fd: Ende $code, ${text.length} Zeichen: ${text.take(1500)}")
+            return runCatching { lesen(text) }.onFailure { android.util.Log.w("LiBurn", "Analyse ohne Ergebnis: $text", it) }.getOrThrow()
         }
     }
 

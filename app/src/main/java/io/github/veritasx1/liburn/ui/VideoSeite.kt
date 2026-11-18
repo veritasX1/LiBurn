@@ -155,7 +155,8 @@ fun VideoSeite(m: BrennerModell) {
                     }
                 }
 
-                Abschnitt(null, fuss = tr("Das Umwandeln braucht auf dem Handy etwa so lange wie die Videos selbst, oft länger. LiBurn läuft mit einer Mitteilung weiter, auch wenn das Handy weggelegt wird.") +
+                Abschnitt(null, fuss = (if (!bereit && v.clips.isNotEmpty()) tr("Noch kein Clip ist geprüft – erst dann geht es weiter.") + " " else "") +
+                    tr("Das Umwandeln braucht auf dem Handy etwa so lange wie die Videos selbst, oft länger. LiBurn läuft mit einer Mitteilung weiter, auch wenn das Handy weggelegt wird.") +
                     (if (!laedt) " " + tr("Am besten das Ladekabel anschließen.") else "") + (m.meldung?.let { " $it" } ?: "")) {
                     Zeile(tr("Als ISO-Datei sichern …"), farbe = p.blue, aktiv = bereit) { isoZiel.launch(v.titel.ifBlank { "DVD" } + ".iso") }
                     Zeile(tr("Nächste DVD brennen"), farbe = p.blue, aktiv = m.weitereDvds.isNotEmpty() && dvdBereit, trenner = false) { m.naechsteDvd() }

@@ -234,5 +234,6 @@
  "Ohne Menü": "Without Menu",
  "Menü ging nicht: {grund}": "The menu did not work: {grund}",
  "Ohne Menü spielt die DVD sofort los.": "Without a menu the DVD starts playing at once.",
- "Das Menü zeigt ein Standbild des ersten Clips, den Titel und die Clips zum Anwählen.": "The menu shows a still of the first clip, the title and the clips to choose."
+ "Das Menü zeigt ein Standbild des ersten Clips, den Titel und die Clips zum Anwählen.": "The menu shows a still of the first clip, the title and the clips to choose.",
+ "Noch kein Clip ist geprüft – erst dann geht es weiter.": "No clip has been checked yet – only then can it go on."
 }
