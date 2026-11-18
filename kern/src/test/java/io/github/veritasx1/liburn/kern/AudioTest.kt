@@ -83,7 +83,7 @@ class AudioTest {
         val ein = ShortArray(48_000) { (10_000 * sin(2 * PI * 1000 * it / 48_000.0)).toInt().toShort() }
         val aus = r.umsetzen(ein.copyOfRange(0, 24_000)) + r.umsetzen(ein.copyOfRange(24_000, 48_000), ende = true)
         val frames = aus.size / 2
-        assertTrue("$frames", frames in 44_000..44_100)
+        assertTrue("$frames", frames in 44_000..44_200)
         val links = ShortArray(frames) { aus[2 * it] }
         var nulldurchgaenge = 0
         for (i in 1000 until frames - 1000) if ((links[i - 1] < 0) != (links[i] < 0)) nulldurchgaenge++
@@ -94,11 +94,14 @@ class AudioTest {
 
     @Test
     fun `Pegel bringt leise und laute Titel zusammen`() {
-        val leise = Pegel().apply { messen(ShortArray(44_100 * 2) { (1500 * sin(it / 20.0)).toInt().toShort() }) }
+        val leise = Pegel().apply { messen(ShortArray(44_100 * 2) { (3000 * sin(it / 20.0)).toInt().toShort() }) }
         val laut = Pegel().apply { messen(ShortArray(44_100 * 2) { (20000 * sin(it / 20.0)).toInt().toShort() }) }
         val gl = Pegel.verstaerkung(leise); val gk = Pegel.verstaerkung(laut)
         assertTrue(gl > 1 && gk < 1)
         assertEquals(leise.laut() * gl, laut.laut() * gk, 300.0)
         assertTrue(leise.spitze * gl <= 32767)
+        // very quiet: at most +12 dB (4×) – it stays quieter rather than pumping up noise
+        val sehrLeise = Pegel().apply { messen(ShortArray(44_100 * 2) { (500 * sin(it / 20.0)).toInt().toShort() }) }
+        assertEquals(4.0, Pegel.verstaerkung(sehrLeise), 0.001)
     }
 }

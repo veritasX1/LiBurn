@@ -71,8 +71,8 @@ class FalschesLaufwerk : Rohr {
         val cdb = daten.copyOfRange(15, 15 + daten[14])
         ausfuehren(cdb)
         if (!ein && n > 0) {
-            ausCdb = cdb[0].toInt() and 0xFF; ausPuffer.reset(); ausRest = n; ausLba = u32s(cdb, 2)
-            ausAnzahl = ((cdb[7].toInt() and 0xFF) shl 8) or (cdb[8].toInt() and 0xFF)
+            ausCdb = cdb[0].toInt() and 0xFF; ausPuffer.reset(); ausRest = n; ausLba = if (cdb.size >= 6) u32s(cdb, 2) else 0
+            ausAnzahl = if (cdb.size >= 10 && ausCdb == 0x2A) ((cdb[7].toInt() and 0xFF) shl 8) or (cdb[8].toInt() and 0xFF) else 0
         }
         antwort = if (ein) antwort.copyOf(minOf(antwort.size, n)) else ByteArray(0)
         phase = if (ein && n > 0) 1 else if (!ein && n > 0) 2 else 3
