@@ -104,4 +104,31 @@ class MmcTest {
         assertTrue(s.beschaeftigt)
         assertEquals(0.25f, s.fortschritt!!, 0.0001f)
     }
+
+    @Test
+    fun `abgeschlossene Audio-CD-R mit TOC und ATIP`() {
+        // Michelle 18.11.: shown as „CD-ROM, Belegt 9,4 MB“ – it is a CD-R with 3 audio tracks, 1:04
+        lw.profil = 0x08; lw.discStatus = 2; lw.kapazitaet = 4800; lw.atip = false
+        lw.spuren = listOf(Triple(1, 0L, true), Triple(2, 1500L, true), Triple(3, 3300L, true)); lw.ausgang = 4800
+        val m = mmc.medium()!!
+        assertEquals("CD-R", m.artGenau)
+        assertTrue(m.istAudioCd)
+        assertEquals(3, m.audioSpuren)
+        assertEquals(64L, m.audioSekunden)
+        lw.atip = null
+        assertEquals("CD-ROM", mmc.medium()!!.artGenau)
+    }
+
+    @Test
+    fun `Ladeart und Klartext`() {
+        assertEquals(2, mmc.ladeArt())
+        lw.ladeArt = 1
+        assertEquals(1, mmc.ladeArt())
+        try {
+            mmc.loeschen(schnell = true)
+            fail()
+        } catch (e: ScsiFehler) {
+            assertEquals("Diese Scheibe lässt sich nicht löschen.", e.message)
+        }
+    }
 }

@@ -36,6 +36,24 @@ data class Sense(val key: Int, val asc: Int, val ascq: Int, val fortschritt: Flo
     val zuruecksetzung get() = key == 6 && asc == 0x29
     override fun toString() = "Sense %X/%02X/%02X".format(key, asc, ascq)
 
+    /** In plain words for the screen (German, the app translates); unknown ones keep their numbers. */
+    val klartext: String get() = when {
+        keinMedium -> "Keine CD oder DVD eingelegt."
+        beschaeftigt -> "Das Laufwerk ist noch beschäftigt."
+        key == 5 && asc == 0x20 -> "Das Laufwerk kennt diesen Befehl nicht."
+        key == 5 && asc == 0x24 -> "Das kann dieses Laufwerk nicht."
+        key == 5 && asc == 0x30 && ascq == 0x05 -> "Diese Scheibe lässt sich nicht löschen."
+        key == 5 && asc == 0x30 -> "Mit dieser Scheibe kann das Laufwerk das nicht."
+        key == 5 && asc == 0x21 -> "Die Scheibe ist an dieser Stelle schon voll."
+        key == 5 && asc == 0x64 -> "Die Scheibe hat eine falsche Spur."
+        key == 3 && asc == 0x0C -> "Schreibfehler – die Scheibe ist vielleicht beschädigt."
+        key == 3 && asc == 0x11 -> "Lesefehler – die Scheibe ist vielleicht beschädigt."
+        key == 3 && asc == 0x73 -> "Fehler beim Brennen (Power-Calibration oder Lead-in)."
+        key == 6 && asc == 0x28 -> "Die Scheibe wurde gewechselt."
+        key == 4 -> "Das Laufwerk hat einen Hardware-Fehler gemeldet ($this)."
+        else -> "Das Laufwerk meldet einen Fehler ($this)."
+    }
+
     companion object {
         /** Fixed (0x70/0x71) or descriptor (0x72/0x73) format. */
         fun aus(d: ByteArray): Sense? {
@@ -76,7 +94,7 @@ class BulkOnly(private val rohr: Rohr, private val lun: Int = 0) : Transport {
         val r = roh(cdb, richtung, laenge, daten, zeitMs)
         if (r.status == 1) {
             val s = senseHolen()
-            throw ScsiFehler(s, "Befehl %02X: %s".format(cdb[0].toInt() and 0xFF, s ?: "ohne Sense"))
+            throw ScsiFehler(s, s?.klartext ?: "Das Laufwerk meldet einen Fehler (Befehl %02X).".format(cdb[0].toInt() and 0xFF))
         }
         return r.daten
     }

@@ -40,9 +40,22 @@ data class Medium(
     val belegteBloecke: Long,
     val sitzungen: Int = 0,
     val spuren: Int = 0,
+    /** From the TOC (Michelle 18.11.: a closed audio CD-R showed „CD-ROM, 9,4 MB“): audio and data tracks, audio length. */
+    val audioSpuren: Int = 0,
+    val datenSpuren: Int = 0,
+    val audioSekunden: Long = 0,
+    /** A closed CD reports profile CD-ROM; its ATIP says whether it is really a CD-R (false) or CD-RW (true). */
+    val atipRw: Boolean? = null,
 ) {
+    val istAudioCd get() = istCd && audioSpuren > 0 && datenSpuren == 0
     val art get() = Profile.name(profil)
     val istCd get() = profil in 0x08..0x0A
+    /** What it is, as one says it: CD-R also when closed (ATIP), CD-ROM only for a pressed one. */
+    val artGenau get() = when {
+        profil == 0x08 && atipRw == false -> "CD-R"
+        profil == 0x08 && atipRw == true -> "CD-RW"
+        else -> Profile.name(profil)
+    }
     val istDvd get() = profil in 0x10..0x2B
     val freiBytes get() = freieBloecke * 2048
     val belegtBytes get() = belegteBloecke * 2048
@@ -50,6 +63,15 @@ data class Medium(
     val freiSekundenAudio get() = if (istCd) freieBloecke / 75 else 0
     /** BLANK works on CD-RW and DVD-RW; DVD+RW is simply written over (it needs no erasing). */
     val kannLoeschen get() = loeschbar && profil in setOf(0x0A, 0x13, 0x14)
+}
+
+data class TocSpur(val nummer: Int, val start: Long, val audio: Boolean)
+
+class Toc(val spuren: List<TocSpur>, val ende: Long) {
+    fun laenge(s: TocSpur): Long {
+        val naechste = spuren.firstOrNull { it.nummer == s.nummer + 1 }?.start ?: ende
+        return (naechste - s.start).coerceAtLeast(0)
+    }
 }
 
 object Profile {
@@ -212,8 +234,43 @@ class Mmc(private val t: Transport) {
             Zustand.LEER -> 0L
             else -> runCatching { kapazitaet() }.getOrDefault(0L)
         }
-        return Medium(k.aktuellesProfil, di.zustand, di.loeschbar, frei, belegt, di.sitzungen, di.letzteSpurLetzteSitzung)
+        val toc = if (di.zustand != Zustand.LEER) runCatching { inhaltsverzeichnis() }.getOrNull() else null
+        val atip = if (k.aktuellesProfil == 0x08) atipRw() else null
+        val audio = toc?.spuren?.filter { it.audio }.orEmpty()
+        return Medium(k.aktuellesProfil, di.zustand, di.loeschbar, frei, belegt, di.sitzungen, di.letzteSpurLetzteSitzung,
+            audioSpuren = audio.size, datenSpuren = toc?.spuren?.count { !it.audio } ?: 0,
+            audioSekunden = toc?.let { tc -> audio.sumOf { tc.laenge(it) } / 75 } ?: 0, atipRw = atip)
     }
+
+    /** READ TOC format 0: the tracks with their start and kind (control bit 2 = data). */
+    fun inhaltsverzeichnis(): Toc {
+        val d = t.befehl(byteArrayOf(0x43, 0, 0, 0, 0, 0, 0, 0x03, 0x24, 0), Richtung.LESEN, 804)
+        val n = minOf(d.size, u16(d, 0) + 2)
+        val spuren = mutableListOf<TocSpur>()
+        var ende = 0L
+        var i = 4
+        while (i + 8 <= n) {
+            val nr = d[i + 2].toInt() and 0xFF
+            val lba = u32(d, i + 4)
+            if (nr == 0xAA) ende = lba else spuren += TocSpur(nr, lba, (d[i + 1].toInt() and 0x04) == 0)
+            i += 8
+        }
+        return Toc(spuren, ende)
+    }
+
+    /** READ TOC format 4 (ATIP): only recordable CDs have one; byte 6 bit 6 = rewritable. Null: none (pressed CD). */
+    fun atipRw(): Boolean? = runCatching {
+        val d = t.befehl(byteArrayOf(0x43, 0, 0x04, 0, 0, 0, 0, 0, 28, 0), Richtung.LESEN, 28)
+        if (d.size >= 8 && u16(d, 0) >= 6) (d[6].toInt() and 0x40) != 0 else null
+    }.getOrNull()
+
+    /** Mode page 2Ah, loading mechanism (bits 7–5 of byte 6): 0 caddy, 1 tray, 2 pop-up (slim drives: pushed in by hand),
+     *  4/5 changer. Only a tray pulls itself in (Michelle 18.11.: „Einziehen“ on the VW-BN1 failed with 5/24/00). */
+    fun ladeArt(): Int? = runCatching {
+        val d = modusLesen(0x2A)
+        val s = 8 + u16(d, 6)
+        if (d.size > s + 6) (d[s + 6].toInt() and 0xFF) shr 5 else null
+    }.getOrNull()
 
     /** Opens the tray (the slim drives push the tray out a little). */
     fun auswerfen() {

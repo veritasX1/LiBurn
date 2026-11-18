@@ -41,6 +41,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.veritasx1.liburn.BrennerModell
 import io.github.veritasx1.liburn.Lage
+import io.github.veritasx1.liburn.Seite
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import io.github.veritasx1.liburn.kern.Faehigkeiten
 import io.github.veritasx1.liburn.kern.Medium
 import io.github.veritasx1.liburn.kern.Zustand
@@ -50,8 +53,21 @@ import java.util.Locale
 
 /** Card 7094e5d1 point 2: the start screen – the burner (name, what it can write), the inserted disc (kind, empty or
  *  written, room), eject and erase. Without a burner a clear hint, including the power. */
+/** The app: the start page, the data disc page, the burn under way. */
 @Composable
-fun Startseite(m: BrennerModell, bildschirmAn: (Boolean) -> Unit) {
+fun App(m: BrennerModell, bildschirmAn: (Boolean) -> Unit) {
+    LaunchedEffect(m.arbeit != null || m.vorgang?.gut == null && m.vorgang != null) {
+        bildschirmAn(m.arbeit != null || m.vorgang?.gut == null && m.vorgang != null)
+    }
+    when (m.seite) {
+        Seite.START -> Startseite(m)
+        Seite.DATEN -> DatenSeite(m)
+        Seite.VORGANG -> if (m.vorgang != null) VorgangSeite(m) else Startseite(m)
+    }
+}
+
+@Composable
+fun Startseite(m: BrennerModell) {
     val p = palette()
     var loeschFrage by remember { mutableStateOf(false) }
 
@@ -62,7 +78,6 @@ fun Startseite(m: BrennerModell, bildschirmAn: (Boolean) -> Unit) {
             delay(2000)
         }
     }
-    LaunchedEffect(m.arbeit != null) { bildschirmAn(m.arbeit != null) }
 
     Box(Modifier.fillMaxSize().background(p.grouped)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.statusBars)
@@ -130,10 +145,19 @@ private fun Bereit(m: BrennerModell, loeschen: () -> Unit) {
         else MediumZeilen(md)
     }
 
+    // Card 8338b35e: burning
+    val iso = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(m::isoBrennen) }
+    Abschnitt(tr("Brennen")) {
+        Zeile(tr("Daten-CD oder -DVD …"), farbe = p.blue, aktiv = m.arbeit == null) { m.seite = Seite.DATEN }
+        Zeile(tr("ISO-Datei brennen …"), farbe = p.blue, aktiv = m.arbeit == null && md != null, trenner = false) {
+            iso.launch(arrayOf("application/x-iso9660-image", "application/octet-stream", "*/*"))
+        }
+    }
+
     Abschnitt(null, fuss = m.meldung) {
         val arbeitet = m.arbeit != null
-        Zeile(tr("Auswerfen"), farbe = p.blue, aktiv = !arbeitet) { m.auswerfen() }
-        Zeile(tr("Einziehen"), farbe = p.blue, aktiv = !arbeitet, trenner = md?.kannLoeschen == true) { m.einziehen() }
+        Zeile(tr("Auswerfen"), farbe = p.blue, aktiv = !arbeitet, trenner = m.kannEinziehen || md?.kannLoeschen == true) { m.auswerfen() }
+        if (m.kannEinziehen) Zeile(tr("Einziehen"), farbe = p.blue, aktiv = !arbeitet, trenner = md?.kannLoeschen == true) { m.einziehen() }
         if (md?.kannLoeschen == true) Zeile(tr("Löschen …"), farbe = p.red, aktiv = !arbeitet, trenner = false, onClick = loeschen)
     }
 }
@@ -154,7 +178,13 @@ private fun FaehigkeitenAbschnitt(f: Faehigkeiten) {
 
 @Composable
 private fun MediumZeilen(md: Medium) {
-    Zeile(tr("Art"), md.art)
+    // Michelle 18.11.: a closed audio CD-R is a „CD-R“ with tracks and time, not „CD-ROM, 9,4 MB“
+    Zeile(tr("Art"), when {
+        md.istAudioCd -> tr("Audio-{art} · {n} Titel · {zeit}", "art" to md.artGenau, "n" to md.audioSpuren,
+            "zeit" to "%d:%02d".format(md.audioSekunden / 60, md.audioSekunden % 60))
+        md.audioSpuren > 0 -> tr("{art} mit Audio und Daten", "art" to md.artGenau)
+        else -> md.artGenau
+    })
     Zeile(tr("Zustand"), when (md.zustand) {
         Zustand.LEER -> tr("Leer")
         Zustand.ANGEFANGEN -> tr("Angefangen (weitere Sitzung möglich)")
@@ -162,7 +192,7 @@ private fun MediumZeilen(md: Medium) {
         Zustand.ANDERS -> tr("Unbekannt")
     })
     if (md.zustand != Zustand.ABGESCHLOSSEN) Zeile(tr("Frei"), platz(md, md.freieBloecke, true))
-    if (md.belegteBloecke > 0) Zeile(tr("Belegt"), platz(md, md.belegteBloecke, false))
+    if (md.belegteBloecke > 0 && !md.istAudioCd) Zeile(tr("Belegt"), platz(md, md.belegteBloecke, false))
     Zeile(tr("Wiederbeschreibbar"), if (md.loeschbar) tr("Ja") else tr("Nein"), trenner = false)
 }
 
@@ -191,7 +221,7 @@ private fun LoeschBlatt(offen: Boolean, md: Medium?, abbrechen: () -> Unit, los:
         AnimatedVisibility(offen, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
             Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(8.dp)) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.material)) {
-                    BasicText(tr("{art} löschen?", "art" to (md?.art ?: "")), style = style(13f, 600, p.secondary).copy(textAlign = TextAlign.Center),
+                    BasicText(tr("{art} löschen?", "art" to (md?.artGenau ?: "")), style = style(13f, 600, p.secondary).copy(textAlign = TextAlign.Center),
                         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp))
                     BasicText(tr("Alles auf der Scheibe geht verloren."), style = style(13f, 400, p.secondary).copy(textAlign = TextAlign.Center),
                         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 14.dp))

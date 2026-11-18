@@ -27,6 +27,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -122,3 +125,51 @@ fun Fortschritt(wert: Float, modifier: Modifier = Modifier) {
 
 @Composable
 fun Abstand(h: Dp) = Spacer(Modifier.height(h).width(1.dp))
+
+/** The navigation bar of a pushed page (LI-GESTALTUNG „Zurück-Knopf“): a drawn back arrow 24 dp and the previous page's
+ *  title, both blue, at least 44 dp; the page's title small in the middle. */
+@Composable
+fun NavLeiste(zurueck: String, titel: String, onZurueck: () -> Unit, rechts: String? = null, rechtsAktiv: Boolean = true, onRechts: () -> Unit = {}) {
+    val p = palette()
+    Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
+        BasicText(titel, style = style(17f, 600, p.label), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 110.dp).semantics { heading() })
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onZurueck).heightIn(min = 44.dp).padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.size(24.dp)) {
+                    val w = size.width
+                    drawLine(p.blue, Offset(w * 0.62f, w * 0.18f), Offset(w * 0.30f, w * 0.5f), w * 0.11f, StrokeCap.Round)
+                    drawLine(p.blue, Offset(w * 0.30f, w * 0.5f), Offset(w * 0.62f, w * 0.82f), w * 0.11f, StrokeCap.Round)
+                }
+                BasicText(zurueck, style = style(17f, 400, p.blue), maxLines = 1)
+            }
+            Spacer(Modifier.weight(1f))
+            if (rechts != null) BasicText(rechts, style = style(17f, 600, if (rechtsAktiv) p.blue else p.tertiary),
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = rechtsAktiv, role = Role.Button, onClick = onRechts)
+                    .padding(horizontal = 8.dp, vertical = 10.dp))
+        }
+    }
+}
+
+/** A switch like the iPhone's (LI-GESTALTUNG „Schalter“): track 51 × 31 dp, green when on, knob 27 dp white. The whole row
+ *  is the switch. */
+@Composable
+fun SchalterZeile(titel: String, an: Boolean, trenner: Boolean = true, aktiv: Boolean = true, onWechsel: (Boolean) -> Unit) {
+    val p = palette()
+    val x by androidx.compose.animation.core.animateDpAsState(if (an) 22.dp else 2.dp, label = "knopf")
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .then(if (aktiv) Modifier.clickable(role = Role.Switch) { onWechsel(!an) } else Modifier)
+        .semantics { stateDescription = if (an) "Ein" else "Aus" }
+        .padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText(titel, style = style(17f, 400, if (aktiv) p.label else p.tertiary), modifier = Modifier.weight(1f))
+                Box(Modifier.size(51.dp, 31.dp).clip(RoundedCornerShape(50)).background(if (an) p.green else p.fill)) {
+                    Box(Modifier.padding(start = x, top = 2.dp).size(27.dp).shadow(2.dp, CircleShape).background(Color.White, CircleShape))
+                }
+            }
+            if (trenner) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(0.5.dp).background(p.separator))
+        }
+    }
+}

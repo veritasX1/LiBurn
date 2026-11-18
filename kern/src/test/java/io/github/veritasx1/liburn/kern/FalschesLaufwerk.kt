@@ -28,6 +28,13 @@ class FalschesLaufwerk : Rohr {
     var formatiert = false
     /** every [vollJede]-th WRITE first answers „long write in progress“ (the drive's buffer is full) */
     var vollJede = 0
+    /** pop-up (2) like the slim VW-BN1, tray (1) */
+    var ladeArt = 2
+    /** ATIP: null = none (pressed CD), false = CD-R, true = CD-RW */
+    var atip: Boolean? = false
+    /** TOC: (track, start, audio), lead-out */
+    var spuren = listOf<Triple<Int, Long, Boolean>>()
+    var ausgang = 0L
     private var schreibZaehler = 0
     private var ausLba = 0L
     private var ausCdb = 0
@@ -89,6 +96,14 @@ class FalschesLaufwerk : Rohr {
     }
 
     override fun zuruecksetzen() { zurueckgesetzt++; phase = 0 }
+
+    private fun toc(): ByteArray {
+        val e = (spuren.map { Triple(it.first, it.second, it.third) } + Triple(0xAA, ausgang, false))
+        val b = ByteBuffer.allocate(4 + 8 * e.size)
+        b.putShort((2 + 8 * e.size).toShort()).put(1).put(spuren.size.toByte())
+        for ((nr, lba, audio) in e) b.put(0).put((if (audio) 0x10 else 0x14).toByte()).put(nr.toByte()).put(0).putInt(lba.toInt())
+        return b.array()
+    }
 
     /** The data of a data-out command has arrived. */
     private fun annehmen() {
@@ -157,7 +172,9 @@ class FalschesLaufwerk : Rohr {
                 for (i in 0 until n) out.write(scheibe[lba + i] ?: ByteArray(2048))
                 antwort = out.toByteArray()
             }
-            0x5A -> antwort = ByteArray(8 + 52).also { it[1] = (6 + 52).toByte(); it[8] = 0x85.toByte(); it[9] = 50 }
+            0x5A -> antwort = if ((cdb[2].toInt() and 0x3F) == 0x2A)
+                ByteArray(8 + 30).also { it[1] = 36; it[8] = 0x2A; it[9] = 28; it[8 + 6] = (ladeArt shl 5).toByte() }
+            else ByteArray(8 + 52).also { it[1] = (6 + 52).toByte(); it[8] = 0x85.toByte(); it[9] = 50 }
             0x55, 0x35, 0xBB -> Unit
             0x5B -> {
                 val f = cdb[2].toInt() and 0x07
@@ -174,7 +191,11 @@ class FalschesLaufwerk : Rohr {
             0xAC -> antwort = ByteArray(8 + 32).also {
                 ByteBuffer.wrap(it).putInt(8 + 12, 22_160).putInt(8 + 16 + 12, 11_080)
             }
-            0x43 -> antwort = ByteArray(12).also { ByteBuffer.wrap(it).putInt(8, sitzungStart.toInt()) }
+            0x43 -> when (cdb[2].toInt() and 0x0F) {
+                0 -> antwort = toc()
+                4 -> if (atip == null) fehler(5, 0x24, 0) else antwort = ByteArray(28).also { it[1] = 26; it[6] = if (atip == true) 0x40 else 0 }
+                else -> antwort = ByteArray(12).also { ByteBuffer.wrap(it).putInt(8, sitzungStart.toInt()) }
+            }
             0x25 -> antwort = ByteBuffer.allocate(8).putInt((kapazitaet - 1).toInt()).putInt(2048).array()
             0x1E, 0x1B -> Unit
             0xA1 -> if (!loeschbar) fehler(5, 0x30, 0x05) else loeschSchritte = 3

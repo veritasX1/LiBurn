@@ -11,7 +11,16 @@ import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import android.net.Uri
+import io.github.veritasx1.liburn.kern.Abbild
+import io.github.veritasx1.liburn.kern.Abgebrochen
+import io.github.veritasx1.liburn.kern.AlteSitzung
+import io.github.veritasx1.liburn.kern.Beobachter
 import io.github.veritasx1.liburn.kern.Brenner
+import io.github.veritasx1.liburn.kern.Brennvorgang
+import io.github.veritasx1.liburn.kern.IsoBild
+import io.github.veritasx1.liburn.kern.Phase
+import io.github.veritasx1.liburn.kern.Zustand
 import io.github.veritasx1.liburn.kern.Faehigkeiten
 import io.github.veritasx1.liburn.kern.Laufwerk
 import io.github.veritasx1.liburn.kern.Medium
@@ -33,6 +42,23 @@ sealed interface Lage {
 
 data class Arbeit(val titel: String, val fortschritt: Float, val seit: Long = SystemClock.elapsedRealtime())
 
+enum class Seite { START, DATEN, VORGANG }
+
+/** A burn (or saving an ISO file) under way: its phase, how far, since when – and in the end the result. */
+data class Vorgang(
+    val titel: String,
+    val phase: Phase = Phase.VORBEREITEN,
+    val fertig: Long = 0,
+    val gesamt: Long = 0,
+    val seit: Long = SystemClock.elapsedRealtime(),
+    val phaseSeit: Long = SystemClock.elapsedRealtime(),
+    val ergebnis: String? = null,
+    val gut: Boolean? = null,
+)
+
+/** Burn options (B2 point 3): speed (null = fastest), close the disc, check afterwards. */
+data class Optionen(val tempoKBs: Int? = null, val abschliessen: Boolean = true, val pruefen: Boolean = true)
+
 class BrennerModell(private val context: Context) {
     var lage by mutableStateOf<Lage>(Lage.KeinBrenner)
         private set
@@ -45,6 +71,19 @@ class BrennerModell(private val context: Context) {
     var arbeit by mutableStateOf<Arbeit?>(null)
         private set
     var meldung by mutableStateOf<String?>(null)
+    /** Only a drive with a motor tray pulls it in (mode page 2Ah); slim drives are pushed in by hand. */
+    var kannEinziehen by mutableStateOf(false)
+        private set
+    var seite by mutableStateOf(Seite.START)
+    val projekt = DatenProjekt()
+    var vorgang by mutableStateOf<Vorgang?>(null)
+        private set
+    var tempi by mutableStateOf<List<Int>>(emptyList())
+        private set
+    var optionen by mutableStateOf(Optionen())
+    private val abbruch = AtomicBoolean(false)
+    /** Reading folders runs beside the USB thread – it must not wait behind a burn. */
+    private val leser = Executors.newSingleThreadExecutor { Thread(it, "LiBurn-Dateien") }
 
     private val um = context.getSystemService(Context.USB_SERVICE) as UsbManager
     private val faden = Executors.newSingleThreadExecutor { Thread(it, "LiBurn-USB") }
@@ -80,8 +119,9 @@ class BrennerModell(private val context: Context) {
         try {
             val b = UsbBrenner.oeffnen(um, g)
             val f = b.mmc.faehigkeiten()
+            val lade = b.mmc.ladeArt()
             val m = runCatching { b.mmc.medium() }.getOrNull()
-            haupt.post { brenner = b; laufwerk = b.laufwerk; faehig = f; medium = m; lage = Lage.Bereit }
+            haupt.post { brenner = b; laufwerk = b.laufwerk; faehig = f; medium = m; kannEinziehen = lade == 1; lage = Lage.Bereit }
         } catch (e: Exception) {
             haupt.post { lage = Lage.Fehler(e.message ?: e.toString()) }
         }
@@ -90,7 +130,7 @@ class BrennerModell(private val context: Context) {
     /** Every 2 s while the screen is shown: is a disc inserted, which, how full. Never while a job runs. */
     fun mediumPruefen() {
         val b = brenner ?: return
-        if (arbeit != null || !pruefeGerade.compareAndSet(false, true)) return
+        if (arbeit != null || vorgang?.gut == null && vorgang != null || !pruefeGerade.compareAndSet(false, true)) return
         faden.execute {
             try {
                 val m = b.mmc.medium()
@@ -113,7 +153,7 @@ class BrennerModell(private val context: Context) {
         val b = brenner ?: return
         faden.execute {
             val fehler = runCatching { was(b) }.exceptionOrNull()
-            haupt.post { meldung = fehler?.let { tr("Das ging nicht: {grund}", "grund" to (it.message ?: "")) } }
+            haupt.post { meldung = fehler?.let { tr(it.message ?: tr("Das ging nicht.")) } }
         }
         mediumPruefen()
     }
@@ -136,10 +176,121 @@ class BrennerModell(private val context: Context) {
             }.exceptionOrNull()
             haupt.post {
                 arbeit = null
-                meldung = if (fehler == null) tr("Gelöscht.") else tr("Löschen ging nicht: {grund}", "grund" to (fehler.message ?: ""))
+                meldung = if (fehler == null) tr("Gelöscht.") else tr("Löschen ging nicht: {grund}", "grund" to tr(fehler.message ?: ""))
                 mediumPruefen()
             }
         }
+    }
+
+    // ---------- B2: data disc ----------
+
+    fun dateienHinzufuegen(uris: List<Uri>) {
+        projekt.liest++
+        leser.execute {
+            val neu = uris.mapNotNull { runCatching { Quellen.datei(context, it) }.getOrNull() }
+            haupt.post { projekt.eintraege += neu; projekt.liest-- }
+        }
+    }
+
+    fun ordnerHinzufuegen(baum: Uri) {
+        projekt.liest++
+        leser.execute {
+            val w = runCatching { Quellen.ordner(context, baum) }.getOrNull()
+            haupt.post { w?.let { projekt.eintraege += it }; projekt.liest-- }
+        }
+    }
+
+    /** The drive's write speeds for the inserted disc (asked when the data page opens). */
+    fun tempiLaden() {
+        val b = brenner ?: return
+        faden.execute { val t = b.mmc.schreibTempi(); haupt.post { tempi = t } }
+    }
+
+    fun datenBrennen() {
+        val name = projekt.name.ifBlank { tr("Daten") }
+        val neu = projekt.wurzel()
+        brennen(tr("„{name}“ brennen", "name" to name)) { b, m, bv ->
+            val start = bv.startAdresse(m)
+            // a further session: the files already on the disc stay visible (B2 point 3)
+            val wurzel = if (m.zustand == Zustand.ANGEFANGEN && m.profil !in setOf(0x1A, 0x13, 0x12)) {
+                val alt = b.mmc.letzteSitzungStart()?.let { s -> runCatching { AlteSitzung.lesen({ l, n -> b.mmc.lesen(l, n) }, s) }.getOrNull() }
+                if (alt != null) AlteSitzung.zusammenfuehren(alt, neu) else neu
+            } else neu
+            val iso = IsoBild(wurzel, name, startLba = start, polster = if (m.istCd) 150 else 0)
+            start to Abbild(iso.bloecke) { iso.schreiben(it) }
+        }
+    }
+
+    fun isoBrennen(uri: Uri) {
+        val iso = runCatching { Quellen.isoAbbild(context, uri) }.getOrNull()
+        if (iso == null) { meldung = tr("Die ISO-Datei lässt sich nicht lesen."); return }
+        brennen(tr("„{name}“ brennen", "name" to iso.first)) { _, m, bv -> bv.startAdresse(m) to iso.second }
+    }
+
+    private fun brennen(titel: String, abbildMachen: (Brenner, Medium, Brennvorgang) -> Pair<Long, Abbild>) {
+        val b = brenner ?: return
+        val opt = optionen
+        abbruch.set(false)
+        vorgang = Vorgang(titel)
+        seite = Seite.VORGANG
+        faden.execute {
+            val bv = Brennvorgang(b.mmc, beobachter(), abbruch)
+            val ergebnis = runCatching {
+                val m = b.mmc.medium() ?: throw IllegalStateException(tr("Keine CD oder DVD eingelegt"))
+                val (start, abbild) = abbildMachen(b, m, bv)
+                val sha = bv.brennen(m, abbild, start, opt.abschliessen, opt.tempoKBs)
+                if (opt.pruefen) bv.pruefen(start, abbild.bloecke, sha) else null
+            }
+            haupt.post {
+                vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = ergebnis.isSuccess && ergebnis.getOrNull() != false,
+                    ergebnis = ergebnis.fold(
+                        { ok -> when (ok) { true -> tr("Gebrannt und geprüft – alles stimmt."); false -> tr("Gebrannt, aber beim Prüfen weicht etwas ab. Die Scheibe besser nicht verwenden."); null -> tr("Gebrannt.") } },
+                        { e -> if (e is Abgebrochen) tr("Abgebrochen. Eine einmal beschreibbare Scheibe ist danach meist nicht mehr zu gebrauchen.") else tr("Brennen ging nicht: {grund}", "grund" to tr(e.message ?: e.toString())) }))
+                mediumPruefen()
+            }
+        }
+    }
+
+    /** B2 point 5: the compilation as an ISO file (to keep, or to burn later). */
+    fun isoSichern(ziel: Uri) {
+        val name = projekt.name.ifBlank { tr("Daten") }
+        val iso = IsoBild(projekt.wurzel(), name)
+        abbruch.set(false)
+        vorgang = Vorgang(tr("ISO-Datei sichern"), Phase.BRENNEN, 0, iso.bloecke)
+        seite = Seite.VORGANG
+        leser.execute {
+            val e = runCatching {
+                var fertig = 0L
+                context.contentResolver.openOutputStream(ziel, "w")?.use { aus ->
+                    iso.schreiben { stueck ->
+                        if (abbruch.get()) throw Abgebrochen()
+                        aus.write(stueck)
+                        fertig += stueck.size / 2048
+                        val f = fertig
+                        haupt.post { vorgang = vorgang?.copy(fertig = f) }
+                    }
+                } ?: throw java.io.IOException(tr("Die Datei lässt sich nicht anlegen."))
+            }.exceptionOrNull()
+            haupt.post {
+                vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = e == null,
+                    ergebnis = if (e == null) tr("ISO-Datei gesichert.") else if (e is Abgebrochen) tr("Abgebrochen.") else tr("Sichern ging nicht: {grund}", "grund" to (e.message ?: "")))
+            }
+        }
+    }
+
+    fun abbrechen() = abbruch.set(true)
+
+    fun vorgangFertig() {
+        vorgang = null
+        seite = Seite.START
+    }
+
+    private fun beobachter() = object : Beobachter {
+        override fun phase(p: Phase) = haupt.post {
+            vorgang = vorgang?.copy(phase = p, fertig = 0, gesamt = 0, phaseSeit = SystemClock.elapsedRealtime())
+        }.let { }
+
+        override fun fortschritt(fertig: Long, gesamt: Long) = haupt.post { vorgang = vorgang?.copy(fertig = fertig, gesamt = gesamt) }.let { }
     }
 
     fun getrennt(g: UsbDevice?) {
@@ -157,9 +308,11 @@ class BrennerModell(private val context: Context) {
     }
 
     fun schliessen() {
+        abbruch.set(true)
         brenner?.let { b -> faden.execute { b.close() } }
         brenner = null
         faden.shutdown()
+        leser.shutdown()
     }
 
     companion object {

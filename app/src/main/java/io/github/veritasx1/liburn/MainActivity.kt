@@ -18,7 +18,7 @@ import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
 import io.github.veritasx1.liburn.ui.LocalPalette
 import io.github.veritasx1.liburn.ui.Palette
-import io.github.veritasx1.liburn.ui.Startseite
+import io.github.veritasx1.liburn.ui.App
 
 class MainActivity : ComponentActivity() {
     private lateinit var modell: BrennerModell
@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
                 isAppearanceLightNavigationBars = !dunkel
             }
             CompositionLocalProvider(LocalPalette provides Palette(dunkel)) {
-                Startseite(modell) { an ->
+                App(modell) { an ->
                     // Erasing (later burning) keeps the screen on – the phone must not sleep in the middle of it
                     if (an) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
