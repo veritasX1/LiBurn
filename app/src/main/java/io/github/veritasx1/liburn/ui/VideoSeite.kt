@@ -64,7 +64,10 @@ fun VideoSeite(m: BrennerModell) {
     var qualitaetWahl by remember { mutableStateOf(false) }
     BackHandler { when { gewaehlt != null -> gewaehlt = null; qualitaetWahl -> qualitaetWahl = false; else -> m.seite = Seite.START } }
     val clips = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) m.videosHinzufuegen(it) }
-    val isoZiel = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-iso9660-image")) { u -> u?.let { m.videoBrennen(isoZiel = it) } }
+    val hd = v.art == io.github.veritasx1.liburn.DiscArt.AVCHD
+    val isoZiel = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-iso9660-image")) { u ->
+        u?.let { if (m.video.art == io.github.veritasx1.liburn.DiscArt.AVCHD) m.avchdBrennen(isoZiel = it) else m.videoBrennen(isoZiel = it) } }
+    val brennen = { if (hd) m.avchdBrennen() else m.videoBrennen() }
     // Android 13+: the notification while converting needs the permission
     val mitteilung = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
@@ -73,8 +76,11 @@ fun VideoSeite(m: BrennerModell) {
     val md = m.medium
     val bytes = VideoDvd.nutzbar(Platz.frei(md)?.takeIf { md?.istDvd == true } ?: Platz.DVD)
     val rate = m.videoRate(md)
-    val passtMin = VideoDvd.minuten(rate, bytes)
-    val dvds = if (v.clips.isEmpty()) 0 else VideoDvd.verteilen(v.clips.filter { it.info != null }, rate, bytes).size
+    val hdBytes = io.github.veritasx1.liburn.AvchdDisc.nutzbar(Platz.frei(md)?.takeIf { md?.istDvd == true } ?: Platz.DVD)
+    val passtMin = if (hd) io.github.veritasx1.liburn.AvchdDisc.minuten(v.hdFormat, hdBytes) else VideoDvd.minuten(rate, bytes)
+    val dvds = if (v.clips.isEmpty()) 0 else if (hd) VideoDvd.verteilen(v.clips.filter { it.info != null },
+        v.hdFormat.videoKbit + io.github.veritasx1.liburn.AvchdDisc.AUDIO_KBIT - VideoDvd.AUDIO_KBIT, hdBytes).size
+        else VideoDvd.verteilen(v.clips.filter { it.info != null }, rate, bytes).size
     val laedt = run {
         val b = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val s = b?.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
@@ -99,14 +105,28 @@ fun VideoSeite(m: BrennerModell) {
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(p.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
-            NavLeiste(tr("LiBurn"), tr("Video-DVD"), { m.seite = Seite.START }, rechts = tr("Brennen"), rechtsAktiv = bereit && dvdBereit) { m.videoBrennen() }
+            NavLeiste(tr("LiBurn"), if (hd) tr("HD-Disc") else tr("Video-DVD"), { m.seite = Seite.START }, rechts = tr("Brennen"), rechtsAktiv = bereit && dvdBereit) { brennen() }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.navigationBars)
                 .windowInsetsPadding(WindowInsets.ime).padding(bottom = 24.dp)) {
+                // card B8 point 4: which kind of disc – with what it plays in
+                Abschnitt(tr("Art der Scheibe"), fuss = if (hd)
+                    tr("HD-Disc (AVCHD): volle HD-Auflösung. Läuft in Blu-ray-Spielern, auf der PlayStation und am Rechner – nicht in normalen DVD-Spielern.")
+                    else tr("Video-DVD: läuft in jedem DVD- und Blu-ray-Spieler, in DVD-Auflösung.")) {
+                    Zeile(tr("Video-DVD"), tr("DVD-Spieler"), zeichen = if (!hd) Zeichen.HAKEN else null) { v.art = io.github.veritasx1.liburn.DiscArt.VIDEO_DVD }
+                    Zeile(tr("HD-Disc (AVCHD)"), tr("Blu-ray-Spieler"), zeichen = if (hd) Zeichen.HAKEN else null, trenner = false) { v.art = io.github.veritasx1.liburn.DiscArt.AVCHD }
+                }
+                if (hd) Abschnitt(tr("Bild"), fuss = if (v.hdFormat == io.github.veritasx1.liburn.HdFormat.FULL_HD)
+                    tr("1920 × 1080 mit 25 Bildern je Sekunde – volle Schärfe; die meisten Blu-ray-Spieler spielen es.")
+                    else tr("1280 × 720 mit 50 Bildern je Sekunde – genau nach AVCHD-Norm, flüssige Bewegung; falls ein Spieler Full HD nicht annimmt.")) {
+                    Zeile(tr("Full HD 1080"), zeichen = if (v.hdFormat == io.github.veritasx1.liburn.HdFormat.FULL_HD) Zeichen.HAKEN else null) { v.hdFormat = io.github.veritasx1.liburn.HdFormat.FULL_HD }
+                    Zeile(tr("HD 720, flüssig"), zeichen = if (v.hdFormat == io.github.veritasx1.liburn.HdFormat.HD_720) Zeichen.HAKEN else null, trenner = false) { v.hdFormat = io.github.veritasx1.liburn.HdFormat.HD_720 }
+                }
                 Abschnitt(tr("Laufzeit"), fuss = when {
                     dvds > 1 -> tr("Passt nicht auf eine DVD – es werden {n} DVDs, nacheinander gebrannt.", "n" to dvds)
+                    hd -> tr("passt: {zeit} h von {max} h", "zeit" to zeitH(v.sekunden / 60), "max" to zeitH(passtMin))
                     else -> tr("passt: {zeit} h von {max} h bei „{q}“", "zeit" to zeitH(v.sekunden / 60), "max" to zeitH(passtMin), "q" to qualitaetName(v.qualitaet))
                 }) {
-                    Zeile(tr("Qualität"), qualitaetName(v.qualitaet), onClick = { qualitaetWahl = true })
+                    if (!hd) Zeile(tr("Qualität"), qualitaetName(v.qualitaet), onClick = { qualitaetWahl = true })
                     Zeile(tr("Spielzeit"), spielzeit(v.sekunden), trenner = false)
                 }
 
@@ -146,7 +166,7 @@ fun VideoSeite(m: BrennerModell) {
                     }
                 }
 
-                Abschnitt(tr("Kapitel und Menü"), fuss = if (v.menue == io.github.veritasx1.liburn.Menue.KEINS) tr("Ohne Menü spielt die DVD sofort los.")
+                if (!hd) Abschnitt(tr("Kapitel und Menü"), fuss = if (v.menue == io.github.veritasx1.liburn.Menue.KEINS) tr("Ohne Menü spielt die DVD sofort los.")
                     else tr("Das Menü zeigt ein Standbild des ersten Clips, den Titel und die Clips zum Anwählen.")) {
                     SchalterZeile(tr("Zusätzlich alle 5 Minuten ein Kapitel"), v.kapitelFuenfMin) { v.kapitelFuenfMin = it }
                     listOf(io.github.veritasx1.liburn.Menue.DUNKEL to tr("Menü dunkel"), io.github.veritasx1.liburn.Menue.HELL to tr("Menü hell"),
@@ -158,10 +178,10 @@ fun VideoSeite(m: BrennerModell) {
                 Abschnitt(null, fuss = (if (!bereit && v.clips.isNotEmpty()) tr("Noch kein Clip ist geprüft – erst dann geht es weiter.") + " " else "") +
                     tr("Das Umwandeln braucht auf dem Handy etwa so lange wie die Videos selbst, oft länger. LiBurn läuft mit einer Mitteilung weiter, auch wenn das Handy weggelegt wird.") +
                     (if (!laedt) " " + tr("Am besten das Ladekabel anschließen.") else "") + (m.meldung?.let { " $it" } ?: "")) {
-                    Zeile(tr("Als ISO-Datei sichern …"), farbe = p.blue, aktiv = bereit) { isoZiel.launch(v.titel.ifBlank { "DVD" } + ".iso") }
+                    Zeile(tr("Als ISO-Datei sichern …"), farbe = p.blue, aktiv = bereit) { isoZiel.launch(v.titel.ifBlank { if (hd) "AVCHD" else "DVD" } + ".iso") }
                     Zeile(tr("Nächste DVD brennen"), farbe = p.blue, aktiv = m.weitereDvds.isNotEmpty() && dvdBereit, trenner = false) { m.naechsteDvd() }
                 }
-                GefuellterKnopf(tr("Video-DVD brennen"), aktiv = bereit && dvdBereit, modifier = Modifier.padding(16.dp)) { m.videoBrennen() }
+                GefuellterKnopf(if (hd) tr("HD-Disc brennen") else tr("Video-DVD brennen"), aktiv = bereit && dvdBereit, modifier = Modifier.padding(16.dp)) { brennen() }
                 if (!dvdBereit) BasicText(tr("Zum Brennen eine leere DVD±R oder eine DVD±RW einlegen."), style = style(13f, 400, p.secondary),
                     modifier = Modifier.padding(horizontal = 32.dp))
             }

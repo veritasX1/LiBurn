@@ -178,7 +178,7 @@ private fun BrennenAbschnitt(m: BrennerModell) {
     Abschnitt(tr("Brennen")) {
         Zeile(tr("Daten-CD oder -DVD …"), farbe = p.blue, aktiv = m.arbeit == null) { m.seite = Seite.DATEN }
         Zeile(tr("Audio-CD …"), farbe = p.blue, aktiv = m.arbeit == null) { m.seite = Seite.AUDIO }
-        Zeile(tr("Video-DVD …"), farbe = p.blue, aktiv = m.arbeit == null) { m.seite = Seite.VIDEO }
+        Zeile(tr("Video-DVD oder HD-Disc …"), farbe = p.blue, aktiv = m.arbeit == null) { m.seite = Seite.VIDEO }
         Zeile(tr("DVD aufs Handy holen …"), farbe = p.blue, aktiv = m.arbeit == null) { m.seite = Seite.DVD_HOLEN }
         Zeile(tr("Brennkorb"), if (m.korb.eintraege.isEmpty()) tr("leer") else "${m.korb.eintraege.size} · ${groesse(m.korb.groesse)}") { m.seite = Seite.KORB }
         Zeile(tr("Abbild brennen (ISO oder BIN/CUE) …"), farbe = p.blue, aktiv = m.arbeit == null && md != null, trenner = false) {

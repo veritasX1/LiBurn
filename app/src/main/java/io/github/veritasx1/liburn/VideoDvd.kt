@@ -44,6 +44,9 @@ class VideoProjekt {
     var qualitaet by mutableStateOf(Qualitaet.PASSEND)
     var kapitelFuenfMin by mutableStateOf(false)
     var menue by mutableStateOf(Menue.DUNKEL)
+    /** card B8: a video DVD (DVD players) or an AVCHD disc (full HD, Blu-ray players) */
+    var art by mutableStateOf(DiscArt.VIDEO_DVD)
+    var hdFormat by mutableStateOf(HdFormat.FULL_HD)
     var liest by mutableStateOf(0)
 
     val sekunden get() = clips.sumOf { it.info?.sekunden ?: 0.0 }

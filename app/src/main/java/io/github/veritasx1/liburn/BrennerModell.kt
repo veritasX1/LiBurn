@@ -497,7 +497,105 @@ class BrennerModell(private val context: Context) {
     }
 
     /** The next DVD of a long project. */
-    fun naechsteDvd() { weitereDvds.firstOrNull()?.let { videoBrennen(it) } }
+    fun naechsteDvd() { weitereDvds.firstOrNull()?.let { if (video.art == DiscArt.AVCHD) avchdBrennen(it) else videoBrennen(it) } }
+
+    /** A file on the phone as an image to burn (its SHA-256 for the check afterwards). */
+    private fun dateiAbbild(datei: File) = Abbild((datei.length() + 2047) / 2048) { senke ->
+        val sha = java.security.MessageDigest.getInstance("SHA-256")
+        datei.inputStream().buffered(1 shl 20).use { ein ->
+            val puffer = ByteArray(64 * 2048)
+            while (true) {
+                var n = 0
+                while (n < puffer.size) { val r = ein.read(puffer, n, puffer.size - n); if (r < 0) break; n += r }
+                if (n == 0) break
+                val ganz = (n + 2047) / 2048 * 2048
+                val stueck = puffer.copyOf(ganz).also { if (ganz > n) it.fill(0, n, ganz) }
+                sha.update(stueck); senke(stueck)
+                if (n < puffer.size) break
+            }
+        }
+        sha.digest()
+    }
+
+    /** Card B8: the clips as an AVCHD disc – convert (H.264 + AC-3), tsMuxeR → ISO with UDF 2.50, burn closed, check. */
+    fun avchdBrennen(nur: List<Clip>? = null, isoZiel: Uri? = null) {
+        val b = brenner
+        val m = medium
+        if (isoZiel == null && (b == null || m == null)) return
+        val f = video.hdFormat
+        val bytes = AvchdDisc.nutzbar(Platz.frei(m) ?: Platz.DVD)
+        val alle = nur ?: video.clips.filter { it.info != null }
+        val teile = if (nur != null) listOf(nur) else VideoDvd.verteilen(alle, f.videoKbit + AvchdDisc.AUDIO_KBIT - VideoDvd.AUDIO_KBIT, bytes)
+        val diese = teile.first()
+        weitereDvds = teile.drop(1)
+        val ordner = File(context.getExternalFilesDir(null) ?: context.filesDir, "avchd").apply { deleteRecursively(); mkdirs() }
+        val gesamt = diese.sumOf { it.info!!.sekunden }
+        val frei = (context.getExternalFilesDir(null) ?: context.filesDir).usableSpace
+        val groessterClip = diese.maxOfOrNull { k -> runCatching { Quellen.datei(context, k.uri)?.groesse }.getOrNull() ?: 0L } ?: 0L
+        // the MKVs and the ISO beside them, and the copy of the largest clip while it is converted
+        val brauche = ((f.videoKbit + AvchdDisc.AUDIO_KBIT) * 1000.0 / 8 * gesamt * 2.15).toLong() + groessterClip
+        if (frei < brauche) { meldung = tr("Auf dem Handy fehlt Platz: {g} nötig, {f} frei.", "g" to groesse(brauche), "f" to groesse(frei)); return }
+        abbruch.set(false)
+        val titel = video.titel.ifBlank { tr("HD-Disc") }
+        vorgang = Vorgang(tr("„{name}“ als HD-Disc", "name" to titel), Phase.VORBEREITEN, brennt = isoZiel == null)
+        seite = Seite.VORGANG
+        BrennDienst.starten(context, vorgang!!.titel)
+        faden.execute {
+            val ergebnis = runCatching {
+                val mkvs = mutableListOf<Pair<File, Double>>()
+                var fertigS = 0.0
+                diese.forEachIndexed { i, c ->
+                    val ziel = File(ordner, "%02d.mkv".format(i + 1))
+                    val vorher = fertigS
+                    AvchdDisc.umwandeln(context, c, ziel, f, abbruch, ordner) { s ->
+                        val g = vorher + s
+                        haupt.post {
+                            vorgang = vorgang?.copy(phase = Phase.VORBEREITEN, fertig = (g * 10).toLong(), gesamt = (gesamt * 10).toLong(),
+                                hinweis = tr("Umwandeln: Clip {n} von {gesamt}", "n" to (i + 1), "gesamt" to diese.size))
+                            BrennDienst.melden(context, vorgang?.titel ?: "", g / gesamt)
+                        }
+                    }
+                    fertigS += c.info!!.sekunden
+                    mkvs += ziel to c.info!!.sekunden
+                }
+                haupt.post { vorgang = vorgang?.copy(hinweis = tr("AVCHD-Struktur anlegen"), fertig = 0, gesamt = 0) }
+                val steuer = File(ordner, "avchd.meta").apply { writeText(AvchdDisc.steuerdatei(mkvs, f, titel)) }
+                val iso = File(ordner, "avchd.iso")
+                AvchdDisc.iso(context, steuer, iso, abbruch)
+                mkvs.forEach { it.first.delete() }
+                haupt.post { vorgang = vorgang?.copy(hinweis = null) }
+                if (isoZiel != null) {
+                    haupt.post { vorgang = vorgang?.copy(phase = Phase.BRENNEN, hinweis = tr("ISO-Datei schreiben")) }
+                    context.contentResolver.openOutputStream(isoZiel, "w")?.use { o -> iso.inputStream().use { it.copyTo(o, 1 shl 20) } }
+                        ?: throw java.io.IOException(tr("Die Datei lässt sich nicht anlegen."))
+                    true
+                } else {
+                    val m2 = b!!.mmc.medium() ?: throw IllegalStateException(tr("Keine CD oder DVD eingelegt"))
+                    val abbild = dateiAbbild(iso)
+                    if (m2.freieBloecke in 1 until abbild.bloecke) throw IllegalStateException(tr("Die HD-Disc passt nicht auf diese Scheibe."))
+                    val bv = Brennvorgang(b.mmc, beobachter(), abbruch)
+                    val sha = bv.brennen(m2, abbild, 0, true, optionen.tempoKBs)
+                    bv.pruefen(0, abbild.bloecke, sha)
+                }
+            }
+            if (isoZiel != null && ergebnis.isFailure) runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, isoZiel) }
+            ergebnis.exceptionOrNull()?.let { android.util.Log.w("LiBurn", "HD-Disc", it) }
+            haupt.post {
+                ordner.deleteRecursively()
+                BrennDienst.beenden(context)
+                val gut = ergebnis.getOrNull() == true
+                vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = gut, hinweis = null,
+                    ergebnis = ergebnis.fold(
+                        { ok -> if (ok && isoZiel != null) tr("HD-Disc als ISO-Datei gesichert.")
+                                else if (ok) (if (weitereDvds.isEmpty()) tr("HD-Disc gebrannt und geprüft – sie läuft in Blu-ray-Spielern und am Rechner, nicht in DVD-Spielern.")
+                                         else tr("DVD {n} fertig. Für den Rest bitte die nächste DVD einlegen.", "n" to 1))
+                                else tr("Gebrannt, aber beim Prüfen weicht etwas ab. Die Scheibe besser nicht verwenden.") },
+                        { e -> if (e is Abgebrochen) tr("Abgebrochen.") else tr("HD-Disc ging nicht: {grund}", "grund" to tr(e.message ?: e.toString())) }))
+                if (!gut) weitereDvds = emptyList()
+                mediumPruefen()
+            }
+        }
+    }
 
     // ---------- B7: own camcorder DVDs onto the phone ----------
 
