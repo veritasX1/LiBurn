@@ -59,7 +59,7 @@ fun VorgangSeite(m: BrennerModell) {
             val rest = if (anteil in 0.02f..0.999f && sek > 5) ((sek / anteil) * (1 - anteil)).toLong() else null
             val gesamtSek = (jetzt - v.seit) / 1000
             Abschnitt(v.titel, fuss = tr("Den Brenner nicht trennen und das Handy nicht bewegen. Der Bildschirm bleibt an.")) {
-                Zeile(phase, if (anteil >= 0) "%d %%".format((anteil * 100).toInt()) else null)
+                Zeile(v.hinweis ?: phase, if (anteil >= 0) "%d %%".format((anteil * 100).toInt()) else null)
                 Zeile(tr("Restzeit"), rest?.let { "%d:%02d".format(it / 60, it % 60) } ?: "–")
                 Zeile(tr("Läuft seit"), "%d:%02d".format(gesamtSek / 60, gesamtSek % 60), trenner = false)
                 Fortschritt(anteil, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp))

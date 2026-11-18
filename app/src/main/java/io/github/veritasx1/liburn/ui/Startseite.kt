@@ -65,6 +65,7 @@ fun App(m: BrennerModell, bildschirmAn: (Boolean) -> Unit) {
         Seite.VORGANG -> if (m.vorgang != null) VorgangSeite(m) else Startseite(m)
         Seite.TEILEN -> TeilenSeite(m)
         Seite.KORB -> KorbSeite(m)
+        Seite.AUDIO -> AudioSeite(m)
     }
 }
 
@@ -156,6 +157,7 @@ private fun Bereit(m: BrennerModell, loeschen: () -> Unit, abschliessen: () -> U
     val iso = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(m::isoBrennen) }
     Abschnitt(tr("Brennen")) {
         Zeile(tr("Daten-CD oder -DVD …"), farbe = p.blue, aktiv = m.arbeit == null) { m.seite = Seite.DATEN }
+        Zeile(tr("Audio-CD …"), farbe = p.blue, aktiv = m.arbeit == null) { m.seite = Seite.AUDIO }
         Zeile(tr("Brennkorb"), if (m.korb.eintraege.isEmpty()) tr("leer") else "${m.korb.eintraege.size} · ${groesse(m.korb.groesse)}") { m.seite = Seite.KORB }
         Zeile(tr("ISO-Datei brennen …"), farbe = p.blue, aktiv = m.arbeit == null && md != null, trenner = false) {
             iso.launch(arrayOf("application/x-iso9660-image", "application/octet-stream", "*/*"))

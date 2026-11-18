@@ -66,7 +66,7 @@ fun DatenSeite(m: BrennerModell) {
     val isoZiel = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-iso9660-image")) { uri: Uri? -> uri?.let(m::isoSichern) }
 
     if (tempoWahl) {
-        TempoSeite(m) { tempoWahl = false }
+        TempoWahl(m, tr("Daten-CD/DVD")) { tempoWahl = false }
         return
     }
 
@@ -193,11 +193,11 @@ fun tempoText(kBs: Int?, cd: Boolean): String =
     if (kBs == null) tr("Höchstes") else "%d×".format(Math.round(kBs / (if (cd) 176.4 else 1385.0)).toInt().coerceAtLeast(1))
 
 @Composable
-private fun TempoSeite(m: BrennerModell, zurueck: () -> Unit) {
+fun TempoWahl(m: BrennerModell, zurueckTitel: String, zurueck: () -> Unit) {
     val p = palette()
     val cd = m.medium?.istCd != false
     Column(Modifier.fillMaxSize().background(p.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
-        NavLeiste(tr("Daten-CD/DVD"), tr("Tempo"), zurueck)
+        NavLeiste(zurueckTitel, tr("Tempo"), zurueck)
         Column(Modifier.verticalScroll(rememberScrollState())) {
             val werte = listOf<Int?>(null) + m.tempi
             Abschnitt(null, fuss = tr("Langsamer brennt sicherer, wenn eine Scheibe in einem alten Gerät nicht läuft.")) {

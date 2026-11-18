@@ -20,6 +20,10 @@ import io.github.veritasx1.liburn.kern.Brenner
 import io.github.veritasx1.liburn.kern.Brennvorgang
 import io.github.veritasx1.liburn.kern.IsoBild
 import io.github.veritasx1.liburn.kern.Ordner
+import io.github.veritasx1.liburn.kern.AudioBrennvorgang
+import io.github.veritasx1.liburn.kern.AudioSpur
+import io.github.veritasx1.liburn.kern.CdText
+import io.github.veritasx1.liburn.kern.Pegel
 import io.github.veritasx1.liburn.kern.Phase
 import io.github.veritasx1.liburn.kern.Zustand
 import io.github.veritasx1.liburn.kern.Faehigkeiten
@@ -43,7 +47,7 @@ sealed interface Lage {
 
 data class Arbeit(val titel: String, val fortschritt: Float, val seit: Long = SystemClock.elapsedRealtime())
 
-enum class Seite { START, DATEN, VORGANG, TEILEN, KORB }
+enum class Seite { START, DATEN, VORGANG, TEILEN, KORB, AUDIO }
 
 /** A burn (or saving an ISO file) under way: its phase, how far, since when – and in the end the result. */
 data class Vorgang(
@@ -55,6 +59,8 @@ data class Vorgang(
     val phaseSeit: Long = SystemClock.elapsedRealtime(),
     val ergebnis: String? = null,
     val gut: Boolean? = null,
+    /** a more exact phase text („Titel 3 von 12 einlesen“) */
+    val hinweis: String? = null,
 )
 
 /** Burn options (B2 point 3): speed (null = fastest), close the disc, check afterwards. */
@@ -235,6 +241,81 @@ class BrennerModell(private val context: Context) {
             val iso = IsoBild(wurzel, name, startLba = start, polster = if (m.istCd) 150 else 0)
             start to Abbild(iso.bloecke) { iso.schreiben(it) }
         }
+    }
+
+    // ---------- B3: audio CD ----------
+
+    val audio = AudioProjekt()
+
+    fun audioHinzufuegen(uris: List<Uri>) {
+        audio.liest++
+        leser.execute {
+            val neu = uris.mapNotNull { AudioDateien.lesen(context, it) }
+            val alb = if (audio.titel.isEmpty()) uris.firstOrNull()?.let { AudioDateien.album(context, it) } else null
+            haupt.post {
+                audio.titel += neu
+                if (alb != null) { if (audio.album.isEmpty()) audio.album = alb.first; if (audio.interpret.isEmpty()) audio.interpret = alb.second }
+                audio.liest--
+            }
+        }
+    }
+
+    /** Two passes over the files: first count every track's exact length (the cue sheet needs it) and – if wanted – its
+     *  loudness; then decode again and burn. Nothing is stored on the phone in between. */
+    fun audioBrennen() {
+        val b = brenner ?: return
+        val titel = audio.titel.toList()
+        val pause = if (audio.pausen) 150L else 0L
+        val angleichen = audio.angleichen
+        val text = if (audio.cdText) CdText(audio.album, audio.interpret, titel.map { it.titel }, titel.map { it.interpret.ifBlank { audio.interpret } },
+            when (java.util.Locale.getDefault().language) { "fr" -> CdText.FRANZOESISCH; "en" -> CdText.ENGLISCH; else -> CdText.DEUTSCH }) else null
+        val opt = optionen
+        abbruch.set(false)
+        vorgang = Vorgang(tr("„{name}“ brennen", "name" to audio.album.ifBlank { tr("Audio-CD") }))
+        seite = Seite.VORGANG
+        faden.execute {
+            val ergebnis = runCatching {
+                val m = b.mmc.medium() ?: throw IllegalStateException(tr("Keine CD oder DVD eingelegt"))
+                val spuren = mutableListOf<AudioSpur>()
+                val gains = mutableListOf<Double>()
+                titel.forEachIndexed { i, t ->
+                    haupt.post { vorgang = vorgang?.copy(phase = Phase.VORBEREITEN, fertig = i.toLong(), gesamt = titel.size.toLong(),
+                        hinweis = tr("Titel {n} von {gesamt} einlesen", "n" to (i + 1), "gesamt" to titel.size)) }
+                    var proben = 0L
+                    val pegel = Pegel()
+                    Dekoder.dekodieren(context, t.uri, { abbruch.get() }) { s -> proben += s.size / 2; if (angleichen) pegel.messen(s) }
+                    spuren += AudioSpur(t.titel, t.interpret, (proben + 587) / 588, if (i == 0) 150 else pause)
+                    gains += if (angleichen) Pegel.verstaerkung(pegel) else 1.0
+                }
+                haupt.post { vorgang = vorgang?.copy(hinweis = null) }
+                val ab = AudioBrennvorgang(b.mmc, beobachter(), abbruch)
+                ab.brennen(m, spuren, text, { i, senke ->
+                    Dekoder.dekodieren(context, titel[i].uri, { abbruch.get() }) { s -> Pegel.anwenden(s, gains[i]); senke(Dekoder.bytes(s)) }
+                }, opt.tempoKBs)
+                if (text != null && opt.pruefen) ab.cdTextPruefen(text) else null
+            }
+            haupt.post {
+                val ok = ergebnis.isSuccess
+                vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = ok && ergebnis.getOrNull() != false, hinweis = null,
+                    ergebnis = ergebnis.fold(
+                        { p -> when (p) { true -> tr("Gebrannt. Der CD-Text ist zurückgelesen und stimmt."); false -> tr("Gebrannt, aber der CD-Text kam nicht an. Die Musik ist trotzdem drauf."); null -> tr("Gebrannt.") } },
+                        { e -> if (e is Abgebrochen) tr("Abgebrochen. Eine einmal beschreibbare Scheibe ist danach meist nicht mehr zu gebrauchen.") else tr("Brennen ging nicht: {grund}", "grund" to tr(e.message ?: e.toString())) }))
+                mediumPruefen()
+            }
+        }
+    }
+
+    /** „MP3-CD“: the audio files as they are on a data CD, numbered in the chosen order („01 Titel – Interpret.mp3“). */
+    fun mp3CdBrennen() {
+        val titel = audio.titel.toList()
+        val o = Ordner("", System.currentTimeMillis())
+        titel.forEachIndexed { i, t ->
+            val w = Quellen.datei(context, t.uri) ?: return@forEachIndexed
+            val endung = t.datei.substringAfterLast('.', "mp3")
+            val name = "%02d %s%s.%s".format(i + 1, t.titel, t.interpret.takeIf { it.isNotBlank() }?.let { " – $it" } ?: "", endung).replace('/', '_')
+            o.kinder += io.github.veritasx1.liburn.kern.Datei(name, w.groesse, System.currentTimeMillis(), (w.eintrag as io.github.veritasx1.liburn.kern.Datei).oeffnen)
+        }
+        datenBrennen(o, audio.album.ifBlank { tr("MP3-CD") }, optionen.abschliessen, optionen.pruefen) {}
     }
 
     // ---------- B6: share → LiBurn, the basket ----------
