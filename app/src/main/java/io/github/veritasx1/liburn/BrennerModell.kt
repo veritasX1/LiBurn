@@ -69,6 +69,8 @@ data class Vorgang(
     val offen: Boolean = false,
     /** card B7: the videos fetched from a DVD – offered as a new video DVD afterwards */
     val geholt: List<Uri> = emptyList(),
+    /** the page's heading while it runs (Michelle 18.11.: fetching from a DVD said „Brennen“) */
+    val kopf: String? = null,
 )
 
 /** Burn options (B2 point 3): speed (null = fastest), close the disc, check afterwards. */
@@ -542,7 +544,7 @@ class BrennerModell(private val context: Context) {
         val format = rippFormat
         val name = dvdName.ifBlank { heute() }
         abbruch.set(false)
-        vorgang = Vorgang(tr("„{name}“ aufs Handy holen", "name" to name), Phase.BRENNEN, brennt = false)
+        vorgang = Vorgang(tr("„{name}“ aufs Handy holen", "name" to name), Phase.BRENNEN, brennt = false, kopf = tr("Holen"))
         seite = Seite.VORGANG
         BrennDienst.starten(context, vorgang!!.titel)
         faden.execute {
@@ -710,7 +712,7 @@ class BrennerModell(private val context: Context) {
         val name = projekt.name.ifBlank { tr("Daten") }
         val iso = IsoBild(projekt.wurzel(), name)
         abbruch.set(false)
-        vorgang = Vorgang(tr("ISO-Datei sichern"), Phase.BRENNEN, 0, iso.bloecke, brennt = false)
+        vorgang = Vorgang(tr("ISO-Datei sichern"), Phase.BRENNEN, 0, iso.bloecke, brennt = false, kopf = tr("Sichern"))
         seite = Seite.VORGANG
         leser.execute {
             val e = runCatching {

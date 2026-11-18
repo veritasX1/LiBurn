@@ -43,11 +43,11 @@ fun VorgangSeite(m: BrennerModell) {
     BackHandler { if (v.gut != null) m.vorgangFertig() else frage = true }
 
     Column(Modifier.fillMaxSize().background(p.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
-        GrosserTitel(if (v.gut == null) tr("Brennen") else if (v.gut) tr("Fertig") else tr("Nicht fertig"), Modifier.padding(top = 36.dp))
+        GrosserTitel(if (v.gut == null) (v.kopf ?: tr("Brennen")) else if (v.gut) tr("Fertig") else tr("Nicht fertig"), Modifier.padding(top = 36.dp))
         val phase = when (v.phase) {
             Phase.VORBEREITEN -> tr("Vorbereiten")
             Phase.FORMATIEREN -> tr("Scheibe vorbereiten (Formatieren)")
-            Phase.BRENNEN -> tr("Brennen")
+            Phase.BRENNEN -> v.kopf ?: tr("Brennen")
             Phase.ABSCHLIESSEN -> if (v.offen) tr("Spur schließen (Scheibe bleibt offen)") else tr("Abschließen")
             Phase.PRUEFEN -> tr("Prüfen")
             Phase.FERTIG -> tr("Fertig")
