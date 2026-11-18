@@ -355,7 +355,6 @@
  "Auf dieser Scheibe ist nichts verschlüsselt.": "Nothing on this disc is encrypted.",
  "„{name}“ öffnen": "Open “{name}”",
  "Öffnen": "Opening",
- "{n} Dateien entschlüsselt und auf dem Handy abgelegt.": "{n} files decrypted and stored on the phone.",
  "Das Passwort stimmt nicht.": "The password is wrong.",
  "Öffnen ging nicht: {grund}": "Opening did not work: {grund}",
  "Dieses 7z-Archiv ist gepackt – LiBurn öffnet nur ungepackte.": "This 7z archive is compressed – LiBurn only opens uncompressed ones.",
@@ -365,5 +364,7 @@
  "Erst ein Passwort mit mindestens {n} Zeichen eingeben.": "First enter a password of at least {n} characters.",
  "Erst das Passwort ein zweites Mal gleich eingeben.": "First enter the same password a second time.",
  "Erst Dateien oder Ordner hinzufügen.": "First add files or folders.",
- "Auf diesem Gerät gibt es keinen Dialog zum Speichern.": "This device has no dialog for saving."
+ "Auf diesem Gerät gibt es keinen Dialog zum Speichern.": "This device has no dialog for saving.",
+ "{n} Dateien entschlüsselt und auf dem Gerät abgelegt.": "{n} files decrypted and stored on the device.",
+ "prüfe …": "checking …"
 }

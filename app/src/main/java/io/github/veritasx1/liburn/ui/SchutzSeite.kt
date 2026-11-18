@@ -119,14 +119,14 @@ fun OeffnenSeite(m: BrennerModell) {
             .windowInsetsPadding(WindowInsets.ime).padding(bottom = 24.dp)) {
             Abschnitt(tr("Auf der Scheibe"), fuss = m.behaelterHinweis ?: if (bh != null) tr("Die Dateien kommen entschlüsselt in einen neuen Ordner, den du wählst.") else null) {
                 when {
+                    bh != null -> Zeile(bh.name, if (m.behaelterLiest) tr("prüfe …") else groesse(bh.groesse), trenner = false)
                     m.behaelterLiest -> Zeile(tr("Die Scheibe wird gelesen …"), trenner = false)
-                    bh != null -> Zeile(bh.name, groesse(bh.groesse), trenner = false)
                     else -> Zeile(tr("Erneut lesen"), farbe = p.blue, trenner = false) { m.behaelterSuchen() }
                 }
             }
             if (bh != null) {
                 Abschnitt(tr("Passwort")) { PasswortFeld(tr("Passwort"), pw) { pw = it } }
-                GefuellterKnopf(tr("Öffnen …"), aktiv = pw.isNotEmpty(), modifier = Modifier.padding(16.dp)) { fertigesPw = pw; ziel.launch(null) }
+                GefuellterKnopf(tr("Öffnen …"), aktiv = pw.isNotEmpty() && !m.behaelterLiest, modifier = Modifier.padding(16.dp)) { val w = pw; m.behaelterPruefen(w) { fertigesPw = w; ziel.launch(null) } }
                 val cipher = remember(bh.kennung) { Schutz.zumHolen(c, bh.kennung) }
                 if (cipher != null) Abschnitt(null) {
                     Zeile(tr("Mit Fingerabdruck öffnen …"), farbe = p.blue, trenner = false) {

@@ -355,7 +355,6 @@
  "Auf dieser Scheibe ist nichts verschlüsselt.": "Rien n’est chiffré sur ce disque.",
  "„{name}“ öffnen": "Ouvrir « {name} »",
  "Öffnen": "Ouverture",
- "{n} Dateien entschlüsselt und auf dem Handy abgelegt.": "{n} fichiers déchiffrés et rangés sur le téléphone.",
  "Das Passwort stimmt nicht.": "Le mot de passe est incorrect.",
  "Öffnen ging nicht: {grund}": "L’ouverture n’a pas fonctionné : {grund}",
  "Dieses 7z-Archiv ist gepackt – LiBurn öffnet nur ungepackte.": "Cette archive 7z est compressée – LiBurn n’ouvre que les non compressées.",
@@ -365,5 +364,7 @@
  "Erst ein Passwort mit mindestens {n} Zeichen eingeben.": "Saisissez d’abord un mot de passe d’au moins {n} caractères.",
  "Erst das Passwort ein zweites Mal gleich eingeben.": "Saisissez d’abord le même mot de passe une seconde fois.",
  "Erst Dateien oder Ordner hinzufügen.": "Ajoutez d’abord des fichiers ou des dossiers.",
- "Auf diesem Gerät gibt es keinen Dialog zum Speichern.": "Cet appareil n’a pas de boîte de dialogue d’enregistrement."
+ "Auf diesem Gerät gibt es keinen Dialog zum Speichern.": "Cet appareil n’a pas de boîte de dialogue d’enregistrement.",
+ "{n} Dateien entschlüsselt und auf dem Gerät abgelegt.": "{n} fichiers déchiffrés et rangés sur l’appareil.",
+ "prüfe …": "vérification …"
 }

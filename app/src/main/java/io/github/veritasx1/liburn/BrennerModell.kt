@@ -318,6 +318,23 @@ class BrennerModell(private val context: Context) {
         aus.toByteArray()
     }
 
+    /** Michelle 18.11.: the password is checked first (the header's CRC) – only then is the target folder asked for. */
+    fun behaelterPruefen(passwort: String, ok: () -> Unit) {
+        val bh = behaelter ?: return
+        behaelterLiest = true; behaelterHinweis = null
+        faden.execute {
+            val e = runCatching { io.github.veritasx1.liburn.kern.SiebenZipLeser(bh.lesen, passwort) }.exceptionOrNull()
+            haupt.post {
+                behaelterLiest = false
+                when (e) {
+                    null -> ok()
+                    is io.github.veritasx1.liburn.kern.SiebenZipLeser.FalschesPasswort -> behaelterHinweis = tr("Das Passwort stimmt nicht.")
+                    else -> behaelterHinweis = tr("Öffnen ging nicht: {grund}", "grund" to tr(e.message ?: e.toString()))
+                }
+            }
+        }
+    }
+
     /** Unpacks the archive into a new folder of the chosen place. */
     fun behaelterOeffnen(baum: Uri, passwort: String) {
         val b = brenner ?: return
@@ -355,7 +372,7 @@ class BrennerModell(private val context: Context) {
             haupt.post {
                 BrennDienst.beenden(context)
                 vorgang = vorgang?.copy(phase = Phase.FERTIG, gut = e == null, ergebnis = when (e) {
-                    null -> tr("{n} Dateien entschlüsselt und auf dem Handy abgelegt.", "n" to anzahl)
+                    null -> tr("{n} Dateien entschlüsselt und auf dem Gerät abgelegt.", "n" to anzahl)
                     is io.github.veritasx1.liburn.kern.SiebenZipLeser.FalschesPasswort -> tr("Das Passwort stimmt nicht.")
                     is Abgebrochen -> tr("Abgebrochen.")
                     else -> tr("Öffnen ging nicht: {grund}", "grund" to tr(e.message ?: e.toString()))
